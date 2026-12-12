@@ -166,10 +166,20 @@ cd frontend && npm run dev
 
 - [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) components, copied unchanged into `frontend/src/components/liquid-glass/`.
   MIT, © 2026 Bilal Abdullah Gürşen, see the `LICENSE` in that folder.
+- [UI SDK](https://github.com/vercel-labs/ui) by Vercel Labs, the behaviours those components are built on.
+- [React](https://react.dev), [Vite](https://vite.dev) and [Tailwind CSS](https://tailwindcss.com).
 - [Iconoir](https://iconoir.com) icons (MIT).
 - [Inter](https://rsms.me/inter/) and [Space Grotesk](https://github.com/floriankarsten/space-grotesk) fonts (SIL
   Open Font License), bundled through Fontsource.
+- Backend on [FastAPI](https://fastapi.tiangolo.com) and [Uvicorn](https://www.uvicorn.org).
 - Built on the [Claude Agent SDK](https://docs.claude.com/en/docs/agent-sdk/overview) and Claude Code.
+
+Promo video:
+
+- [Higgsfield](https://higgsfield.ai) for the AI-generated cinematic shots of the core.
+- [Playwright](https://playwright.dev) to record the interface shots.
+- [FFmpeg](https://ffmpeg.org) for the edit, grading and transitions.
+- The music is original, generated with code.
 
 The design is original. "TARS" is just the assistant's name; this project is not affiliated with any film or
 studio.

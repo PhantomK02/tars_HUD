@@ -149,10 +149,20 @@ Haiku), carpeta de sistemas, tiempo máximo por encargo, ruta de la CLI de Claud
 
 - Componentes de [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass), copiados sin cambios en
   `frontend/src/components/liquid-glass/`. MIT, © 2026 Bilal Abdullah Gürşen (ver el `LICENSE` de esa carpeta).
+- [UI SDK](https://github.com/vercel-labs/ui) de Vercel Labs, la base sobre la que se construyen esos componentes.
+- [React](https://react.dev), [Vite](https://vite.dev) y [Tailwind CSS](https://tailwindcss.com).
 - Iconos [Iconoir](https://iconoir.com) (MIT).
 - Fuentes [Inter](https://rsms.me/inter/) y [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL
   Open Font License), incluidas mediante Fontsource.
+- Backend con [FastAPI](https://fastapi.tiangolo.com) y [Uvicorn](https://www.uvicorn.org).
 - Hecho con el [Claude Agent SDK](https://docs.claude.com/en/docs/agent-sdk/overview) y Claude Code.
+
+Vídeo de presentación:
+
+- [Higgsfield](https://higgsfield.ai): planos cinematográficos del núcleo generados con IA.
+- [Playwright](https://playwright.dev): grabación de los planos de la interfaz.
+- [FFmpeg](https://ffmpeg.org): montaje, etalonado y transiciones.
+- Música original generada con código.
 
 El diseño es original. "TARS" es solo el nombre del asistente; el proyecto no tiene relación con ninguna película
 ni estudio.
