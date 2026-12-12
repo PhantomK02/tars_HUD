@@ -1,0 +1,31 @@
+# TARS HUD configuration. No secrets here: Claude Code uses your own login.
+
+[server]
+host = "127.0.0.1"   # Local only. The server refuses to start on any other address.
+port = 8770
+
+[orchestrator]
+# TARS's own Claude Code project (CLAUDE.md, settings, safety hook, delegate.py).
+path = "orchestrator"
+model = "sonnet"
+# Settings sources loaded for TARS, as when you open Claude Code in that folder.
+settings = ["user", "project", "local"]
+# Seconds the HUD waits for you to allow or deny a tool that is not pre-approved.
+permission_timeout = 300
+
+[systems]
+# Folder with one sub-folder per agent system. Each one has a system.toml (see README) and its own Claude Code
+# project: CLAUDE.md, .claude/agents, .claude/settings.json.
+path = "systems"
+# Model the delegated systems run with (their subagents can pick their own in .claude/agents/*.md).
+model = "sonnet"
+# Maximum minutes a delegated task may run.
+timeout_minutes = 30
+
+[claude]
+# Claude Code CLI. Empty = the one on PATH ("claude"). Used by delegate.py and by the Agent SDK.
+cli = ""
+
+[voice]
+# Speech recognition and synthesis language (Web Speech API, in the browser).
+lang = "en-US"

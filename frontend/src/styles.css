@@ -1,0 +1,135 @@
+@import "tailwindcss";
+
+/* Fonts: Inter and Space Grotesk (SIL Open Font License), bundled through @fontsource in main.tsx, so the HUD
+   loads nothing from the internet. */
+
+@theme {
+  /* One accent (teal). Amber and red only mean "attention" and "problem". */
+  --color-hud-bg: #05090e;
+  --color-hud-fg: #e3eff0;
+  --color-hud-dim: #8ba3a7;
+  --color-hud-faint: #5b7176;
+  --color-hud-line: rgba(160, 220, 220, 0.12);
+  --color-hud-teal: #3fd9c9;
+  --color-hud-cyan: #a8f0ea;
+  --color-hud-amber: #f5b14c;
+  --color-hud-ok: #5ee3a1;
+  --color-hud-danger: #ff6470;
+
+  --font-sans: "Inter Variable", "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
+  --font-display: "Space Grotesk", "Inter Variable", system-ui, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+
+  /* Type scale (ratio ~1.2 around 15px). Arbitrary sizes are not used in the HUD's own components. */
+  --text-label: 0.6875rem;   /* 11px: uppercase labels, keys */
+  --text-label--line-height: 1rem;
+  --text-meta: 0.75rem;      /* 12px: timestamps, footnotes */
+  --text-meta--line-height: 1.1rem;
+  --text-small: 0.8125rem;   /* 13px: panel content */
+  --text-small--line-height: 1.35;
+  --text-body: 0.9375rem;    /* 15px: conversation */
+  --text-body--line-height: 1.6;
+  --text-lead: 1.125rem;     /* 18px: brand */
+  --text-lead--line-height: 1.3;
+
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root { color-scheme: dark; }
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--color-hud-bg);
+  color: var(--color-hud-fg);
+  font: 400 15px/1.55 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+/* Backdrop the glass bends: plain DOM gradients (the glass paints linear and radial gradients). Kept calm:
+   one teal light, one deep blue, a faint warm corner. */
+.hud-backdrop {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background:
+    radial-gradient(42rem 30rem at 15% 12%, rgba(63, 217, 201, 0.14), transparent 70%),
+    radial-gradient(52rem 38rem at 60% 50%, rgba(30, 90, 150, 0.18), transparent 72%),
+    radial-gradient(30rem 24rem at 92% 92%, rgba(245, 177, 76, 0.07), transparent 70%),
+    var(--color-hud-bg);
+}
+.hud-grid {
+  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image:
+    linear-gradient(rgba(63, 217, 201, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(63, 217, 201, 0.045) 1px, transparent 1px);
+  background-size: 48px 48px;
+  mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 100%);
+}
+
+/* TARS text */
+.md p { margin: 0 0 .55em; }
+.md ul { margin: .2em 0 .6em; padding-left: 1.3em; list-style: disc; }
+.md code { font: 0.85em var(--font-mono); background: rgba(255,255,255,.07); padding: 1px 4px; border-radius: 4px; }
+.md pre { font: 0.8em var(--font-mono); background: rgba(0,0,0,.35); padding: 8px; border-radius: 8px; overflow-x: auto; }
+.md h4 { font-size: 1em; font-weight: 600; margin: .7em 0 .3em; color: var(--color-hud-cyan); }
+.md strong { color: #fff; font-weight: 600; }
+.md li { margin: .15em 0; }
+.md li::marker { color: var(--color-hud-teal); }
+.caret::after { content: "▍"; color: var(--color-hud-teal); animation: hud-blink .9s steps(2) infinite; margin-left: 2px; }
+@keyframes hud-blink { 50% { opacity: 0; } }
+.pulse-dot { animation: hud-pulse 2s infinite; }
+@keyframes hud-pulse { 50% { opacity: .35; } }
+
+.hud-scroll::-webkit-scrollbar { width: 6px; }
+.hud-scroll::-webkit-scrollbar-thumb { background: rgba(63, 217, 201, .22); border-radius: 3px; }
+
+/* Layout: stacked (core above, chat below) or split (core left, chat right) while conversing. */
+.hud-layout {
+  display: grid; height: 100dvh; margin-inline: auto; padding: 0 16px 20px; max-width: 56rem;
+  overflow-x: clip; /* the slide-in animations must never cause a horizontal scroll */
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: "head" "core" "chat" "input";
+  transition: max-width .55s cubic-bezier(.22, 1, .36, 1);
+}
+.hud-layout[data-split="true"] {
+  max-width: 1400px; column-gap: 40px;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-areas: "head head" "core chat" "core input";
+}
+/* Wide screens: the systems rail joins the grid on the left, under the header. */
+@media (min-width: 1180px) {
+  .hud-layout {
+    max-width: calc(56rem + 304px); column-gap: 40px;
+    grid-template-columns: 264px minmax(0, 1fr);
+    grid-template-areas: "head head" "rail core" "rail chat" "rail input";
+  }
+  .hud-layout[data-split="true"] {
+    max-width: calc(1400px + 304px);
+    grid-template-columns: 264px minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "head head head" "rail core chat" "rail core input";
+  }
+}
+.area-head { grid-area: head; }
+.area-rail { grid-area: rail; }
+.area-core { grid-area: core; }
+.area-chat { grid-area: chat; }
+.area-input { grid-area: input; }
+/* Animations only after the first change, so the page does not animate on load. The names differ per
+   direction so that every switch replays them. */
+.hud-layout[data-animate][data-split="true"] .area-core { animation: core-left .55s cubic-bezier(.22, 1, .36, 1); }
+.hud-layout[data-animate][data-split="false"] .area-core { animation: core-center .55s cubic-bezier(.22, 1, .36, 1); }
+.hud-layout[data-animate][data-split="true"] :is(.area-chat, .area-input) { animation: chat-right .5s cubic-bezier(.22, 1, .36, 1) both; }
+.hud-layout[data-animate][data-split="false"] :is(.area-chat, .area-input) { animation: chat-below .5s cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes core-left { from { transform: translateX(75%); } }
+@keyframes core-center { from { transform: translateX(-30%); } }
+@keyframes chat-right { from { opacity: 0; transform: translateX(48px); } }
+@keyframes chat-below { from { opacity: 0; transform: translateY(24px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .hud-layout, .hud-layout * { animation: none !important; transition: none !important; }
+  .caret::after, .pulse-dot { animation: none; }
+}
+
+/* Labels: small caps style used for section names and states. */
+.hud-label { font: 600 var(--text-label)/1 var(--font-sans); letter-spacing: 0.14em; text-transform: uppercase; }

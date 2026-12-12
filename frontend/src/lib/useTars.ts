@@ -1,0 +1,150 @@
+// Conversation with TARS over the backend WebSocket. The model is only called when the user sends a message.
+import { useCallback, useEffect, useRef, useState } from 'react'
+
+import { voice } from './voice'
+
+export type Part = { kind: 'text'; text: string } | { kind: 'tool'; name: string; detail: string }
+export type Perm = { id: string; tool: string; detail: string; state: 'pending' | 'allowed' | 'denied' }
+export type Msg =
+  | { id: number; role: 'user'; text: string }
+  | { id: number; role: 'tars'; parts: Part[]; streaming: boolean; foot?: string }
+  | { id: number; role: 'notice'; text: string; err?: boolean }
+  | { id: number; role: 'perm'; perm: Perm }
+
+export type Status = { link: boolean; model: string; totalCost: number; busy: boolean }
+
+let nextId = 1
+
+/** Every raw server event, for views that follow the work (the flow). */
+export const tarsEvents = new EventTarget()
+
+export function useTars(onError: (message: string) => void) {
+  const [msgs, setMsgs] = useState<Msg[]>([])
+  const [status, setStatus] = useState<Status>({ link: false, model: '—', totalCost: 0, busy: false })
+  const ws = useRef<WebSocket | null>(null)
+  const errRef = useRef(onError)
+  errRef.current = onError
+
+  const patchLastTars = (fn: (m: Extract<Msg, { role: 'tars' }>) => Extract<Msg, { role: 'tars' }>) =>
+    setMsgs((list) => {
+      const i = list.findLastIndex((m) => m.role === 'tars' && m.streaming)
+      if (i < 0) return list
+      const copy = list.slice()
+      copy[i] = fn(list[i] as Extract<Msg, { role: 'tars' }>)
+      return copy
+    })
+
+  const ensureTars = () =>
+    setMsgs((list) => (list.some((m) => m.role === 'tars' && m.streaming) ? list : [...list, { id: nextId++, role: 'tars', parts: [], streaming: true }]))
+
+  useEffect(() => {
+    let retry = 0
+    let closed = false
+    let timer: number | undefined
+
+    const applyStatus = (s: any) =>
+      setStatus((prev) => ({ ...prev, model: s.model ?? prev.model, totalCost: s.total_cost ?? prev.totalCost, busy: s.busy ?? prev.busy }))
+
+    const handle = (ev: any) => {
+      switch (ev.type) {
+        case 'hello': {
+          const restored: Msg[] = (ev.history ?? []).map((m: any) =>
+            m.role === 'user'
+              ? { id: nextId++, role: 'user', text: m.text }
+              : { id: nextId++, role: 'tars', parts: [{ kind: 'text', text: m.text }], streaming: false },
+          )
+          setMsgs(restored)
+          applyStatus(ev)
+          break
+        }
+        case 'turn_start':
+          voice.cancel()
+          setMsgs((list) => [...list, { id: nextId++, role: 'user', text: ev.text }, { id: nextId++, role: 'tars', parts: [], streaming: true }])
+          setStatus((s) => ({ ...s, busy: true }))
+          break
+        case 'delta':
+          ensureTars()
+          patchLastTars((m) => {
+            const parts = m.parts.slice()
+            const last = parts[parts.length - 1]
+            if (last?.kind === 'text') parts[parts.length - 1] = { kind: 'text', text: last.text + ev.text }
+            else parts.push({ kind: 'text', text: ev.text })
+            return { ...m, parts }
+          })
+          if (document.visibilityState === 'visible') voice.feed(ev.text)
+          break
+        case 'tool':
+          ensureTars()
+          patchLastTars((m) => ({ ...m, parts: [...m.parts, { kind: 'tool', name: ev.name, detail: ev.detail ?? '' }] }))
+          break
+        case 'permission':
+          setMsgs((list) => [...list, { id: nextId++, role: 'perm', perm: { id: ev.id, tool: ev.tool, detail: ev.detail, state: 'pending' } }])
+          voice.feed('I need your permission to continue.\n\n')
+          break
+        case 'permission_done':
+          setMsgs((list) =>
+            list.map((m) => (m.role === 'perm' && m.perm.id === ev.id ? { ...m, perm: { ...m.perm, state: ev.allowed ? 'allowed' : 'denied' } } : m)),
+          )
+          break
+        case 'turn_end': {
+          const foot = [
+            ev.cost != null ? `$${Number(ev.cost).toFixed(4)}` : '',
+            ev.duration_ms ? `${(ev.duration_ms / 1000).toFixed(1)} s` : '',
+            ev.is_error && ev.subtype ? ev.subtype : '',
+          ]
+            .filter(Boolean)
+            .join(' · ')
+          patchLastTars((m) => ({ ...m, streaming: false, foot }))
+          voice.flush()
+          applyStatus({ ...ev, busy: false })
+          break
+        }
+        case 'error':
+          errRef.current(ev.message)
+          break
+        case 'reset':
+          setMsgs([{ id: nextId++, role: 'notice', text: 'New conversation. TARS starts without the previous context.' }])
+          applyStatus(ev)
+          break
+      }
+    }
+
+    const connect = () => {
+      const sock = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`)
+      ws.current = sock
+      sock.onopen = () => {
+        retry = 0
+        setStatus((s) => ({ ...s, link: true }))
+      }
+      sock.onclose = () => {
+        setStatus((s) => ({ ...s, link: false, busy: false }))
+        if (!closed) timer = window.setTimeout(connect, Math.min(10000, 800 * 2 ** retry++))
+      }
+      sock.onmessage = (e) => {
+        const ev = JSON.parse(e.data)
+        handle(ev)
+        tarsEvents.dispatchEvent(new CustomEvent('event', { detail: ev }))
+      }
+    }
+    connect()
+    return () => {
+      closed = true
+      clearTimeout(timer)
+      ws.current?.close()
+    }
+  }, [])
+
+  const send = useCallback((o: object) => {
+    const sock = ws.current
+    if (sock && sock.readyState === WebSocket.OPEN) sock.send(JSON.stringify(o))
+  }, [])
+
+  return {
+    msgs,
+    status,
+    say: (text: string) => send({ type: 'say', text }),
+    interrupt: () => send({ type: 'interrupt' }),
+    reset: () => send({ type: 'reset' }),
+    answer: (id: string, allow: boolean) => send({ type: 'permission', id, allow }),
+  }
+}

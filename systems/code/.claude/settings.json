@@ -1,0 +1,65 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(node --test:*)",
+      "Bash(npm test:*)",
+      "Bash(npm --prefix:*)",
+      "Bash(npm run test:*)",
+      "Bash(npx vitest run:*)",
+      "Bash(python -m pytest:*)",
+      "Bash(pytest:*)",
+      "Bash(git -C:*)",
+      "Bash(git status:*)",
+      "Bash(git diff:*)",
+      "Bash(git log:*)",
+      "Bash(git rev-parse:*)",
+      "Bash(git remote -v:*)",
+      "Bash(git branch:*)",
+      "Bash(git switch -c tars/:*)",
+      "Bash(git checkout -b tars/:*)",
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(git push -u origin tars/:*)",
+      "Bash(gh pr create:*)",
+      "Bash(gh pr view:*)",
+      "Bash(gh --version:*)",
+      "PowerShell(node --test:*)",
+      "PowerShell(npm test:*)",
+      "PowerShell(npm --prefix:*)",
+      "PowerShell(npm run test:*)",
+      "PowerShell(npx vitest run:*)",
+      "PowerShell(python -m pytest:*)",
+      "PowerShell(pytest:*)",
+      "PowerShell(git -C:*)",
+      "PowerShell(git status:*)",
+      "PowerShell(git diff:*)",
+      "PowerShell(git log:*)",
+      "PowerShell(git rev-parse:*)",
+      "PowerShell(git remote -v:*)",
+      "PowerShell(git branch:*)",
+      "PowerShell(git switch -c tars/:*)",
+      "PowerShell(git checkout -b tars/:*)",
+      "PowerShell(git add:*)",
+      "PowerShell(git commit:*)",
+      "PowerShell(git push -u origin tars/:*)",
+      "PowerShell(gh pr create:*)",
+      "PowerShell(gh pr view:*)",
+      "PowerShell(gh --version:*)"
+    ],
+    "additionalDirectories": []
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.claude/hooks/guard.mjs\"",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

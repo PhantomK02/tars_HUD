@@ -1,0 +1,20 @@
+# Shown in the HUD and in `delegate.py --list`. Agent ids match the files in .claude/agents/.
+name = "Personal assistant"
+description = "Reads your mail, calendar and meeting notes, summarises what matters and drafts replies (never sends)."
+icon = "user"
+order = 1   # position in the HUD and in --list (lower first)
+
+[[agents]]
+id = "mail"
+name = "Mail"
+icon = "mail"
+
+[[agents]]
+id = "calendar"
+name = "Calendar"
+icon = "calendar"
+
+[[agents]]
+id = "meetings"
+name = "Meetings"
+icon = "meeting"

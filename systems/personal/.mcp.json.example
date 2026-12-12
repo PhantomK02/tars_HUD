@@ -1,0 +1,14 @@
+{
+  "mcpServers": {
+    "mail": {
+      "command": "npx",
+      "args": ["-y", "<your-mail-mcp-server>"],
+      "env": { "MAIL_TOKEN": "${MAIL_TOKEN}" }
+    },
+    "calendar": {
+      "command": "npx",
+      "args": ["-y", "<your-calendar-mcp-server>"],
+      "env": { "CALENDAR_TOKEN": "${CALENDAR_TOKEN}" }
+    }
+  }
+}

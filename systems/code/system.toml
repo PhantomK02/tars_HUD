@@ -1,0 +1,32 @@
+# Shown in the HUD and in `delegate.py --list`. Agent ids match the files in .claude/agents/.
+name = "Code agents"
+description = "Plans a change, writes it, runs the tests, reviews it and opens a pull request when the project has a git remote."
+icon = "code"
+order = 2
+
+# Project the agents work on, relative to this folder or absolute. The sample portfolio ships with TARS; point this
+# at your own repository (and add it to additionalDirectories in .claude/settings.json if it lives elsewhere).
+workspace = "workspace/portfolio"
+# How the tester runs the tests, from this folder (agents do not cd). Keep it in sync with the allow list in
+# .claude/settings.json, since background runs cannot ask for approval.
+test_command = 'node --test "workspace/portfolio/tests/*.test.mjs"'
+
+[[agents]]
+id = "planner"
+name = "Plan"
+icon = "plan"
+
+[[agents]]
+id = "coder"
+name = "Code"
+icon = "edit"
+
+[[agents]]
+id = "tester"
+name = "Tests"
+icon = "test"
+
+[[agents]]
+id = "reviewer"
+name = "Review"
+icon = "review"
