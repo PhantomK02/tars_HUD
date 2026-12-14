@@ -30,8 +30,8 @@ More systems can be added; trust `--list` over this page.
 - Write the task as a complete, self-contained instruction: the system does not see this conversation. Include
   names, dates, files and the expected result.
 - Use `--background` for anything that may take more than a minute (code changes, long reviews). Tell the user it
-  is running and that the HUD shows its progress. Check it with `python scripts/delegate.py --status <id>` when
-  they ask.
+  is running, in one line. When it ends, the HUD sends you its result in a `[HUD]` message nobody typed: report the
+  result itself then, unprompted. `python scripts/delegate.py --status <id>` if they ask before it ends.
 - If a request needs two systems, delegate to each and combine the answers.
 
 ## Projects

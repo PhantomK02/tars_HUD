@@ -254,7 +254,10 @@ status_schema = "../../server/schemas/case_status.schema.json"
 - TARS solo escribe dentro de `orchestrator/`. Cada sistema aplica su propio hook (solo borradores en correo; solo su
   workspace, sin force-push ni push a `main`/`master` en código).
 - Las herramientas no preautorizadas requieren tu aprobación desde el HUD.
-- El HUD nunca llama al modelo por su cuenta; los paneles se actualizan leyendo ficheros y procesos locales.
+- El HUD nunca llama al modelo por su cuenta; los paneles se actualizan leyendo ficheros y procesos locales. La
+  única excepción: cuando termina una orden que TARS lanzó en segundo plano, TARS tiene un turno para contar el
+  resultado sin que se lo pidas (solo con el HUD abierto; `report_finished = false` en `[orchestrator]` lo
+  desactiva).
 
 Los hooks son barandillas, no un sandbox. Revisa cada `settings.json` antes de apuntar los agentes de código a
 repositorios reales.

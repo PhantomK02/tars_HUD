@@ -48,10 +48,12 @@ export function useTars(onError: (message: string) => void) {
     const handle = (ev: any) => {
       switch (ev.type) {
         case 'hello': {
-          const restored: Msg[] = (ev.history ?? []).map((m: any) =>
+          const restored: Msg[] = (ev.history ?? []).map((m: any): Msg =>
             m.role === 'user'
               ? { id: nextId++, role: 'user', text: m.text }
-              : { id: nextId++, role: 'tars', parts: [{ kind: 'text', text: m.text }], streaming: false },
+              : m.role === 'hud'
+                ? { id: nextId++, role: 'notice', text: m.text }
+                : { id: nextId++, role: 'tars', parts: [{ kind: 'text', text: m.text }], streaming: false },
           )
           setMsgs(restored)
           applyStatus(ev)
@@ -59,7 +61,12 @@ export function useTars(onError: (message: string) => void) {
         }
         case 'turn_start':
           voice.cancel()
-          setMsgs((list) => [...list, { id: nextId++, role: 'user', text: ev.text }, { id: nextId++, role: 'tars', parts: [], streaming: true }])
+          // kind "report": a background order ended and TARS reports it unprompted; not something the user typed.
+          setMsgs((list) => [
+            ...list,
+            ev.kind === 'report' ? { id: nextId++, role: 'notice', text: ev.text } : { id: nextId++, role: 'user', text: ev.text },
+            { id: nextId++, role: 'tars', parts: [], streaming: true },
+          ])
           setStatus((s) => ({ ...s, busy: true }))
           break
         case 'delta':
