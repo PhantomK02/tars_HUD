@@ -111,7 +111,8 @@ servidores MCP de tu proveedor de correo y calendario y guarda sus credenciales 
 agentes usan las herramientas MCP si están disponibles y, si no, los ficheros locales.
 
 **Tu propio repositorio.** En `systems/code/system.toml`, apunta `workspace` a tu proyecto y pon en
-`test_command` cómo se lanzan sus tests. Si está fuera de la carpeta de TARS, añádelo a `additionalDirectories` en
+`verify_command` cómo se lanzan sus tests (los lanza el agente de tests, y TARS HUD los vuelve a lanzar tras un DONE
+para verificar el trabajo). Si está fuera de la carpeta de TARS, añádelo a `additionalDirectories` en
 `systems/code/.claude/settings.json` y añade allí su comando de tests a la lista de permitidos: las ejecuciones en
 segundo plano no pueden pedir aprobación. Cuando el proyecto es un repositorio git propio con remoto y tienes `gh`,
 los agentes trabajan en una rama `tars/<nombre>` y abren una pull request. Fusionarla te toca a ti.
@@ -126,6 +127,93 @@ los agentes trabajan en una rama `tars/<nombre>` y abren una pull request. Fusio
    - `.claude/settings.json`: los comandos que puede ejecutar sin preguntar y un hook de seguridad (copia uno de
      los sistemas existentes; `shared/guard.mjs` tiene las reglas comunes).
 2. Reinicia el HUD. TARS verá el sistema nuevo en su contexto y en `delegate.py --list`.
+
+## Estados de las órdenes
+
+El HUD muestra cómo va cada tarea delegada, calculado con ficheros y procesos (nunca preguntando a un modelo):
+
+| Estado | Cuándo |
+|---|---|
+| Working | el proceso vive y ha hecho algo en los últimos minutos |
+| Waiting on `npm test` · 6 min | sigue en marcha una herramienta (o un comando lanzado en segundo plano): no es un cuelgue |
+| No activity | vivo, sin herramientas en marcha y sin hacer nada durante `quiet_minutes` (system.toml, 5 por defecto) |
+| Crashed | el registro dice que sigue en marcha, pero el proceso ya no existe (se comprueba por PID y hora de inicio) |
+| Interrupted | cortada por un límite de uso, el máximo de turnos, un error durante la ejecución o el timeout |
+| Finished without confirming | la respuesta no trae la línea `STATUS:` (una ejecución cortada por un límite nunca la escribe) |
+| Blocked / Needs confirmation | el sistema terminó con `STATUS: BLOCKED` o `STATUS: NEEDS_CONFIRMATION` |
+| Done / Verified / Verification failed | `STATUS: DONE`, y después el `verify_command` del sistema, sin modelo |
+| Done · no verification configured | la comprobación se ejecutó pero no había nada que verificar (CASE: todos los repos SKIP) |
+| Done · verification not run | la comprobación no pudo ejecutarse tal como está configurada (`verify_error_codes`; CASE: proyecto o tarea inexistente) |
+
+`STATUS: DONE` significa que la orden terminó. Nunca cambia el estado de una tarea del proyecto: las tareas de CASE
+solo cambian en CASE, y solo el usuario las marca como hechas. La vista de proyectos muestra el estado de la tarea
+según CASE y, junto a la tarea en curso, cómo fue su última orden (`delegate.py --task-id BIL-013` liga una orden a
+una tarea).
+
+El `CLAUDE.md` de cada sistema le pide terminar con `STATUS: DONE | BLOCKED | NEEDS_CONFIRMATION — <motivo>`.
+`delegate.py` lee el JSON completo de `claude -p` (`is_error`, `subtype`) y el stderr, guarda en el registro de
+tareas el PID, el id de sesión y el resultado, y lanza `verify_command` tras un DONE. Cuando una tarea pasa a ámbar
+o rojo, el HUD lo avisa y lo dice en voz alta salvo que la voz esté silenciada.
+
+Dos avisos de Claude Code tienen su propio motivo, con la solución, en vez de un fallo sin explicación: una carpeta de
+proyecto en la que aún no se ha aceptado la confianza (se ignoran sus directorios adicionales, así que la orden queda
+sin confirmar: abre `claude` allí una vez y acepta) y un inicio de sesión a punto de caducar o caducado (ejecuta
+`claude setup-token` para trabajos desatendidos).
+
+```toml
+# system.toml
+verify_command = 'node --test "workspace/portfolio/tests/*.test.mjs"'   # o una lista con {system_dir}, {project}, {task}
+verify_timeout = 300
+verify_error_codes = []           # códigos de salida que significan "no se pudo ejecutar así", no "falla"
+quiet_minutes = 5
+```
+
+Tests (sin red ni modelo): `python -m unittest discover -s tests`. Con `CASE_DIR` apuntando a una copia de CASE,
+también se prueban sus comandos reales `status` y `workspace` sobre un mundo inventado.
+
+## Sistemas con proyectos
+
+Algunos sistemas tienen varios proyectos que no deben mezclarse, cada uno con sus repositorios, su proveedor de
+git y sus reglas. [CASE](systems/case/system.toml) es el primero. Un sistema lo activa en su `system.toml`:
+
+```toml
+system_dir = ""                  # vive en su propio repositorio: su carpeta va en config.local.toml
+workspace_command = ["python", "{system_dir}/scripts/case.py", "workspace", "--project", "{project}"]  # dónde corre cada tarea
+requires_project = true           # delegate.py rechaza las tareas sin --project <slug>
+project_env = "CASE_PROJECT"      # el slug también llega a la sesión aquí, para el hook del propio sistema
+plugin = "case"                   # sus skills llegan como skills de plugin (case:developer): se quita el prefijo
+plugin_dir = "{system_dir}/plugin"   # opcional: claude -p --plugin-dir, por si falla la instalación del usuario
+status_command = ["python", "{system_dir}/scripts/case.py", "status", "--json"]   # solo lectura, sin modelo
+status_sample = "../../server/sample/case_status.json"                              # mientras no está instalado
+```
+
+```toml
+# config.local.toml (ignorado por git, se aplica sobre config.toml)
+[systems.case]
+system_dir = "/ruta/a/CASE"
+```
+
+- **Pastilla de proyecto.** La cabecera muestra siempre el proyecto activo (`◆ CASE · billing-api ▾`) con su
+  vault, su proveedor de git y sus reglas. Se cambia desde la pastilla o desde Ctrl K. El HUD lo añade a cada
+  mensaje para TARS, y TARS lo pasa como `--project`; si nombras otro proyecto, pregunta antes.
+- **Vista de proyectos.** Pulsa la tarjeta del sistema (o Ctrl K; Esc la cierra): proyectos por vault, la tarea en
+  curso, las órdenes que TARS mandó a ese proyecto con su estado, las tareas por estado, repositorios y pull
+  requests, los agentes (skills) trabajando en directo, y el diario y el research recientes. Es de solo lectura: un
+  botón pone la orden en el campo de texto y la envías tú.
+- **Skills como agentes.** El flujo en directo enciende los agentes de un sistema tanto si son subagentes (la
+  herramienta `Agent`) como skills (la herramienta `Skill`, o una tarea que empieza por `/<skill>`). Un skill cuenta
+  como activo hasta que empieza otro o termina el turno. Los subagentes que comparten un tipo genérico (CASE lanza
+  code-reviewer y refuter como general-purpose) se identifican con `match_description` en `system.toml`, un texto
+  que contiene su descripción; siguen encendidos hasta que vuelve su resultado, y entonces se enciende otra vez el
+  skill anterior.
+- El comando de estado se ejecuta cada 60 s (cada 10 s con la vista abierta). Al navegador solo llega una lista fija
+  de campos, así que nunca llegan rutas locales. Solo se usan datos reales si el comando termina con código 0 y un
+  estado válido según `server/schemas/case_status.schema.json` (copia del esquema de CASE); si no, el HUD muestra
+  datos de ejemplo ficticios marcados como **SAMPLE**, con el motivo, y a TARS se le indica que no delegue en él.
+- **Dónde corren las tareas.** Cada tarea de CASE corre en la carpeta de su proyecto (`workspace_command`), que
+  tiene los ajustes del proyecto, el hook de aislamiento de CASE y sus repositorios; el proyecto llega a la sesión
+  solo como `CASE_PROJECT`. Esa carpeta es una ruta local: el registro la guarda para el servidor del HUD, que nunca
+  la envía al navegador.
 
 ## Seguridad
 
