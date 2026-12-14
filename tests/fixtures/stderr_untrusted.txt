@@ -1,0 +1,1 @@
+Warning: Ignoring 1 permissions.additionalDirectories entry (C:\Users\someone\repos\billing) because this workspace has not been trusted. Run claude in C:\Users\someone\vaults\work\projects\billing and accept the trust dialog.

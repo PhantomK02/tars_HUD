@@ -7,9 +7,14 @@ order = 2
 # Project the agents work on, relative to this folder or absolute. The sample portfolio ships with TARS; point this
 # at your own repository (and add it to additionalDirectories in .claude/settings.json if it lives elsewhere).
 workspace = "workspace/portfolio"
-# How the tester runs the tests, from this folder (agents do not cd). Keep it in sync with the allow list in
-# .claude/settings.json, since background runs cannot ask for approval.
-test_command = 'node --test "workspace/portfolio/tests/*.test.mjs"'
+# How the tests run, from this folder (agents do not cd). The tester runs it, and after a task ends with
+# STATUS: DONE, delegate.py runs it once more on its own, without any model, to verify the work (verify_timeout
+# seconds at most). Keep it in sync with the allow list in .claude/settings.json: background runs cannot ask.
+verify_command = 'node --test "workspace/portfolio/tests/*.test.mjs"'
+verify_timeout = 300
+
+# Minutes without any activity (and no tool still running) before the HUD flags a task as quiet.
+quiet_minutes = 5
 
 [[agents]]
 id = "planner"

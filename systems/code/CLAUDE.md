@@ -38,4 +38,16 @@ Questions that need no change ("explain this module", "where is X handled?") onl
 ## Answer
 
 End with a short report that TARS can read aloud: what changed, test result, review verdict, and the pull
-request link or the list of changed files.
+request link or the list of changed files. After a DONE, TARS HUD runs `verify_command` from `system.toml` again on
+its own (no model), so a failing suite shows up even if the report says otherwise.
+
+## Last line: STATUS
+
+End every answer with one line, the last one, that says how the task ended:
+
+    STATUS: DONE — <one short sentence>
+    STATUS: BLOCKED — <what is missing or failing>
+    STATUS: NEEDS_CONFIRMATION — <what the user must decide>
+
+DONE only when the task is complete. The HUD reads this line: an answer without it shows as "finished without
+confirming", because a run cut off by a limit never gets to write it.

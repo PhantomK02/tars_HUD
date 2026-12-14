@@ -1,0 +1,1 @@
+Note: this sign-in can end at any time from now until 2026-12-15 10:42. For unattended jobs, use claude setup-token to create a long-lived token.

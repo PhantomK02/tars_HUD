@@ -1,0 +1,1 @@
+{"type": "result", "subtype": "success", "is_error": false, "result": "Added rate limiting to the quotes endpoint: 429 after 60 requests per minute; usage limit reached responses are logged.\n\nSTATUS: DONE \u2014 rate limit in place", "session_id": "s", "num_turns": 3}

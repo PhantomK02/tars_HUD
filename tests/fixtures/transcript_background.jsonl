@@ -1,0 +1,4 @@
+{"type": "user", "timestamp": "2026-12-14T10:00:00Z", "entrypoint": "sdk-cli", "message": {"content": "Add a dark mode"}}
+{"type": "assistant", "timestamp": "2026-12-14T10:01:00Z", "message": {"content": [{"type": "tool_use", "id": "b1", "name": "Bash", "input": {"command": "npm run e2e", "run_in_background": true}}]}}
+{"type": "user", "timestamp": "2026-12-14T10:01:01Z", "message": {"content": [{"type": "tool_result", "tool_use_id": "b1", "content": "ok"}]}}
+{"type": "assistant", "timestamp": "2026-12-14T10:01:05Z", "message": {"content": [{"type": "text", "text": "Waiting for the e2e run."}], "stop_reason": null}}

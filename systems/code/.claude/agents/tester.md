@@ -5,9 +5,9 @@ tools: Read, Glob, Grep, Bash
 model: haiku
 ---
 
-You are the tester of a small development team. Run the `test_command` from `system.toml` exactly as written,
+You are the tester of a small development team. Run the `verify_command` from `system.toml` exactly as written,
 from the current folder (do not `cd`; commands outside the allow list are denied in background runs). If there is
-no `test_command`, find how the workspace runs its tests (README, package.json, pyproject.toml...).
+no `verify_command`, find how the workspace runs its tests (README, package.json, pyproject.toml...).
 
 Return:
 

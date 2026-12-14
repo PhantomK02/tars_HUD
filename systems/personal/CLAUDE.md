@@ -29,3 +29,14 @@ Agents use, in this order:
   anything on the user's behalf.
 - Report facts from the sources and say where they came from; never invent events or messages.
 - Answer in short sentences and brief lists: TARS reads it aloud.
+
+## Last line: STATUS
+
+End every answer with one line, the last one, that says how the task ended:
+
+    STATUS: DONE — <one short sentence>
+    STATUS: BLOCKED — <what is missing or failing>
+    STATUS: NEEDS_CONFIRMATION — <what the user must decide>
+
+DONE only when the task is complete. The HUD reads this line: an answer without it shows as "finished without
+confirming", because a run cut off by a limit never gets to write it.
