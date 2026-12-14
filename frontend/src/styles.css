@@ -4,14 +4,14 @@
    loads nothing from the internet. */
 
 @theme {
-  /* One accent (teal). Amber and red only mean "attention" and "problem". */
-  --color-hud-bg: #05090e;
-  --color-hud-fg: #e3eff0;
-  --color-hud-dim: #8ba3a7;
-  --color-hud-faint: #5b7176;
-  --color-hud-line: rgba(160, 220, 220, 0.12);
-  --color-hud-teal: #3fd9c9;
-  --color-hud-cyan: #a8f0ea;
+  /* Abyssal Glass: deep marine obsidian with luminous teal accent; amber and red remain semantic only. */
+  --color-hud-bg: #03070d;
+  --color-hud-fg: #eaf4f5;
+  --color-hud-dim: #8ca8ac;
+  --color-hud-faint: #557075;
+  --color-hud-line: rgba(180, 235, 235, 0.13);
+  --color-hud-teal: #48e5d4;
+  --color-hud-cyan: #b4f5ee;
   --color-hud-amber: #f5b14c;
   --color-hud-ok: #5ee3a1;
   --color-hud-danger: #ff6470;
@@ -46,30 +46,60 @@ body {
   overflow: hidden;
 }
 
-/* Backdrop the glass bends: plain DOM gradients (the glass paints linear and radial gradients). Kept calm:
-   one teal light, one deep blue, a faint warm corner. */
+/* Abyssal Glass backdrop: volumetric DOM gradients (which liquid-glass refracts cleanly) with no harsh grid. */
 .hud-backdrop {
-  position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  position: fixed; inset: 0; z-index: -2; pointer-events: none;
   background:
-    radial-gradient(42rem 30rem at 15% 12%, rgba(63, 217, 201, 0.14), transparent 70%),
-    radial-gradient(52rem 38rem at 60% 50%, rgba(30, 90, 150, 0.18), transparent 72%),
-    radial-gradient(30rem 24rem at 92% 92%, rgba(245, 177, 76, 0.07), transparent 70%),
+    radial-gradient(54rem 38rem at 60% 38%, rgba(36, 178, 174, 0.17), transparent 68%),
+    radial-gradient(48rem 36rem at 16% 84%, rgba(20, 88, 146, 0.22), transparent 70%),
+    radial-gradient(36rem 28rem at 14% 12%, rgba(72, 229, 212, 0.09), transparent 68%),
+    radial-gradient(30rem 22rem at 92% 92%, rgba(245, 177, 76, 0.07), transparent 70%),
+    radial-gradient(ellipse 95% 85% at 50% 45%, transparent 45%, rgba(1, 4, 8, 0.72) 100%),
     var(--color-hud-bg);
 }
-.hud-grid {
+
+/* Subtle optical film texture for atmospheric depth */
+.hud-grain {
   position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  background-image:
-    linear-gradient(rgba(63, 217, 201, 0.045) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(63, 217, 201, 0.045) 1px, transparent 1px);
-  background-size: 48px 48px;
-  mask-image: radial-gradient(ellipse 80% 70% at 50% 40%, #000 30%, transparent 100%);
+  opacity: 0.032;
+  background-image: radial-gradient(rgba(225, 252, 250, 0.85) 0.5px, transparent 0.5px);
+  background-size: 3px 3px;
+}
+
+/* Abyssal Glass surfaces: frosted depth + specular top rim */
+.hud-glass {
+  background: linear-gradient(165deg, rgba(255, 255, 255, 0.068) 0%, rgba(8, 18, 28, 0.46) 100%);
+  backdrop-filter: blur(22px) saturate(135%);
+  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  border: 1px solid var(--color-hud-line);
+  box-shadow:
+    inset 0 1px 0 rgba(215, 255, 252, 0.19),
+    0 14px 36px rgba(0, 0, 0, 0.36);
+}
+.hud-glass-pill {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.025) 100%);
+  backdrop-filter: blur(16px) saturate(125%);
+  -webkit-backdrop-filter: blur(16px) saturate(125%);
+  border: 1px solid var(--color-hud-line);
+  box-shadow:
+    inset 0 1px 0 rgba(215, 255, 252, 0.18),
+    0 6px 18px rgba(0, 0, 0, 0.26);
+}
+.hud-glass-modal {
+  background: linear-gradient(165deg, rgba(16, 30, 42, 0.88) 0%, rgba(4, 9, 16, 0.94) 100%);
+  backdrop-filter: blur(28px) saturate(140%);
+  -webkit-backdrop-filter: blur(28px) saturate(140%);
+  border: 1px solid rgba(185, 238, 238, 0.17);
+  box-shadow:
+    inset 0 1px 0 rgba(215, 255, 252, 0.22),
+    0 28px 80px rgba(0, 0, 0, 0.65);
 }
 
 /* TARS text */
 .md p { margin: 0 0 .55em; }
 .md ul { margin: .2em 0 .6em; padding-left: 1.3em; list-style: disc; }
-.md code { font: 0.85em var(--font-mono); background: rgba(255,255,255,.07); padding: 1px 4px; border-radius: 4px; }
-.md pre { font: 0.8em var(--font-mono); background: rgba(0,0,0,.35); padding: 8px; border-radius: 8px; overflow-x: auto; }
+.md code { font: 0.85em var(--font-mono); background: rgba(255,255,255,.07); padding: 1px 5px; border-radius: 5px; }
+.md pre { font: 0.8em var(--font-mono); background: rgba(0,0,0,.38); padding: 10px; border-radius: 10px; overflow-x: auto; border: 1px solid rgba(180,235,235,.09); }
 .md h4 { font-size: 1em; font-weight: 600; margin: .7em 0 .3em; color: var(--color-hud-cyan); }
 .md strong { color: #fff; font-weight: 600; }
 .md li { margin: .15em 0; }
@@ -79,12 +109,13 @@ body {
 .pulse-dot { animation: hud-pulse 2s infinite; }
 @keyframes hud-pulse { 50% { opacity: .35; } }
 
-.hud-scroll::-webkit-scrollbar { width: 6px; }
-.hud-scroll::-webkit-scrollbar-thumb { background: rgba(63, 217, 201, .22); border-radius: 3px; }
+.hud-scroll::-webkit-scrollbar { width: 6px; height: 6px; }
+.hud-scroll::-webkit-scrollbar-thumb { background: rgba(72, 229, 212, .22); border-radius: 3px; }
+.hud-scroll::-webkit-scrollbar-thumb:hover { background: rgba(72, 229, 212, .38); }
 
 /* Layout: stacked (core above, chat below) or split (core left, chat right) while conversing. */
 .hud-layout {
-  display: grid; height: 100dvh; margin-inline: auto; padding: 0 16px 20px; max-width: 56rem;
+  display: grid; height: 100dvh; margin-inline: auto; padding: 0 18px 20px; max-width: 58rem;
   overflow-x: clip; /* the slide-in animations must never cause a horizontal scroll */
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: auto minmax(0, 1fr) auto auto;
@@ -92,7 +123,7 @@ body {
   transition: max-width .55s cubic-bezier(.22, 1, .36, 1);
 }
 .hud-layout[data-split="true"] {
-  max-width: 1400px; column-gap: 40px;
+  max-width: 1420px; column-gap: 40px;
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   grid-template-rows: auto minmax(0, 1fr) auto;
   grid-template-areas: "head head" "core chat" "core input";
@@ -100,13 +131,13 @@ body {
 /* Wide screens: the systems rail joins the grid on the left, under the header. */
 @media (min-width: 1180px) {
   .hud-layout {
-    max-width: calc(56rem + 304px); column-gap: 40px;
-    grid-template-columns: 264px minmax(0, 1fr);
+    max-width: calc(58rem + 312px); column-gap: 40px;
+    grid-template-columns: 272px minmax(0, 1fr);
     grid-template-areas: "head head" "rail core" "rail chat" "rail input";
   }
   .hud-layout[data-split="true"] {
-    max-width: calc(1400px + 304px);
-    grid-template-columns: 264px minmax(0, 1fr) minmax(0, 1fr);
+    max-width: calc(1420px + 312px);
+    grid-template-columns: 272px minmax(0, 1fr) minmax(0, 1fr);
     grid-template-areas: "head head head" "rail core chat" "rail core input";
   }
 }

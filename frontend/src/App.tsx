@@ -15,10 +15,12 @@ import {
 import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast'
 import { CommandPalette, PROMPTS, Suggestions, type Command } from '@/components/Extras'
-import { Hub, useSystems, useTasks } from '@/components/Systems'
+import { ProjectPicker, ProjectPill, ProjectView } from '@/components/Projects'
+import { ALERT_TONES, Hub, inActiveProject, useSystems, useTasks } from '@/components/Systems'
 import { startCore, type Core, type CoreHit, type CoreState } from '@/lib/core'
 import { md } from '@/lib/md'
 import { useFlow } from '@/lib/useFlow'
+import { HUB_ORDERS, openTasks, useProjects } from '@/lib/useProjects'
 import { useTars, type Msg } from '@/lib/useTars'
 import { voice } from '@/lib/voice'
 
@@ -33,7 +35,7 @@ const PanelsIcon = <SidebarExpand {...ic} />
 const CloseIcon = <Xmark {...ic} />
 const NewIcon = <ChatPlusIn {...ic} />
 
-const LABELS: Record<CoreState, string> = { idle: 'Idle', listening: 'Listening', thinking: 'Thinking', speaking: 'Speaking' }
+const LABELS: Record<CoreState, string> = { idle: 'En reposo', listening: 'Escuchando', thinking: 'Pensando', speaking: 'Hablando' }
 
 const Pill = ({ children }: { children: React.ReactNode }) => (
   <span className="rounded-full border border-hud-line px-2.5 py-0.5 text-meta whitespace-nowrap text-hud-dim">{children}</span>
@@ -42,25 +44,25 @@ const Pill = ({ children }: { children: React.ReactNode }) => (
 const Message = memo(function Message({ m, answer }: { m: Msg; answer: (id: string, allow: boolean) => void }) {
   if (m.role === 'user')
     return (
-      <div className="max-w-[80%] self-end rounded-2xl rounded-br-md border border-hud-teal/25 bg-hud-teal/10 px-4 py-2.5 text-body whitespace-pre-wrap [overflow-wrap:anywhere]">{m.text}</div>
+      <div className="max-w-[80%] self-end rounded-2xl rounded-br-md border border-hud-teal/35 bg-hud-teal/12 px-4 py-2.5 text-body whitespace-pre-wrap shadow-[inset_0_1px_0_rgba(215,255,252,0.16)] backdrop-blur-md [overflow-wrap:anywhere]">{m.text}</div>
     )
   if (m.role === 'notice')
-    return <div className={`self-center rounded-full border border-hud-line px-3 py-1 text-meta ${m.err ? 'text-hud-danger' : 'text-hud-dim'}`}>{m.text}</div>
+    return <div className={`hud-glass-pill self-center rounded-full px-3.5 py-1 text-meta ${m.err ? 'text-hud-danger' : 'text-hud-dim'}`}>{m.text}</div>
   if (m.role === 'perm') {
     const p = m.perm
     return (
-      <div className="self-stretch rounded-2xl border border-hud-amber/30 bg-amber-400/10 p-4">
-        <div className="hud-label text-hud-amber">TARS asks for permission · {p.tool}</div>
+      <div className="hud-glass self-stretch rounded-2xl !border-hud-amber/35 !bg-amber-400/10 p-4">
+        <div className="hud-label text-hud-amber">TARS pide permiso · {p.tool}</div>
         <div className="my-2 font-mono text-meta break-all whitespace-pre-wrap text-hud-fg/90">{p.detail}</div>
         {p.state === 'pending' ? (
           <div className="flex gap-2">
             <GlassButton material="tinted" className="bg-teal-600 text-white" onClick={() => answer(p.id, true)}>
-              Allow
+              Permitir
             </GlassButton>
-            <GlassButton onClick={() => answer(p.id, false)}>Deny</GlassButton>
+            <GlassButton onClick={() => answer(p.id, false)}>Denegar</GlassButton>
           </div>
         ) : (
-          <Pill>{p.state === 'allowed' ? 'Allowed' : 'Denied'}</Pill>
+          <Pill>{p.state === 'allowed' ? 'Permitido' : 'Denegado'}</Pill>
         )}
       </div>
     )
@@ -81,7 +83,7 @@ const Message = memo(function Message({ m, answer }: { m: Msg; answer: (id: stri
         <details className="mb-2 text-meta text-hud-dim">
           <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-full border border-hud-line px-2.5 py-0.5 hover:text-hud-fg [&::-webkit-details-marker]:hidden">
             <NavArrowRight width="1em" height="1em" strokeWidth={2} className="transition-transform duration-200 [details[open]_&]:rotate-90" />
-            {tools.length} {tools.length === 1 ? 'action' : 'actions'}
+            {tools.length} {tools.length === 1 ? 'acción' : 'acciones'}
           </summary>
           <ul className="mt-1.5 flex flex-col gap-1 border-l border-hud-line pl-3">
             {tools.map((t, i) => (
@@ -93,7 +95,7 @@ const Message = memo(function Message({ m, answer }: { m: Msg; answer: (id: stri
         </details>
       )}
       <div className={`md min-w-0 text-body [overflow-wrap:anywhere] ${m.streaming ? 'caret' : ''}`}>
-        {text ? <div dangerouslySetInnerHTML={{ __html: md(text) }} /> : m.streaming ? null : <p className="text-hud-dim italic">(no text)</p>}
+        {text ? <div dangerouslySetInnerHTML={{ __html: md(text) }} /> : m.streaming ? null : <p className="text-hud-dim italic">(sin texto)</p>}
       </div>
       {m.foot && <div className="mt-1 text-meta text-hud-faint opacity-0 transition-opacity duration-200 group-hover:opacity-100">{m.foot}</div>}
     </div>
@@ -101,8 +103,9 @@ const Message = memo(function Message({ m, answer }: { m: Msg; answer: (id: stri
 })
 
 /** Message box: Enter sends, Shift+Enter adds a line. Grows with the text up to about six lines. */
-function Composer({ value, onChange, onSend }: { value: string; onChange: (v: string) => void; onSend: () => void }) {
-  const ref = useRef<HTMLTextAreaElement>(null)
+function Composer({ value, onChange, onSend, placeholder, inputRef }: { value: string; onChange: (v: string) => void; onSend: () => void; placeholder: string; inputRef?: React.RefObject<HTMLTextAreaElement | null> }) {
+  const own = useRef<HTMLTextAreaElement>(null)
+  const ref = inputRef ?? own
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -116,7 +119,7 @@ function Composer({ value, onChange, onSend }: { value: string; onChange: (v: st
         ref={ref}
         rows={1}
         value={value}
-        placeholder="Speak or type…"
+        placeholder={placeholder}
         autoComplete="off"
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
@@ -125,7 +128,7 @@ function Composer({ value, onChange, onSend }: { value: string; onChange: (v: st
             onSend()
           }
         }}
-        className="hud-scroll block max-h-[168px] min-h-12 w-full resize-none rounded-3xl border border-hud-line bg-black/45 px-5 py-3 text-body leading-6 text-hud-fg shadow-[inset_0_1px_0_rgba(255,255,255,0.06)] backdrop-blur-md transition-colors duration-200 outline-none placeholder:text-hud-faint focus:border-hud-teal/50"
+        className="hud-glass hud-scroll block max-h-[168px] min-h-12 w-full resize-none rounded-3xl px-5 py-3 text-body leading-6 text-hud-fg transition-colors duration-200 outline-none placeholder:text-hud-faint focus:!border-hud-teal/55"
       />
     </label>
   )
@@ -144,10 +147,43 @@ function useMedia(query: string) {
 
 export default function App() {
   const notify = (message: string) => toast.error(message)
-  const { msgs, status, say, interrupt, reset, answer } = useTars(notify)
+  const { msgs, status, say, interrupt, reset, answer, setProject } = useTars(notify)
   const systems = useSystems(notify)
-  const { flow, action } = useFlow(systems)
-  const tasks = useTasks((t) => (t.status === 'done' ? toast.success : toast.error)(`Task ${t.status === 'done' ? 'finished' : 'failed'}: ${t.task.slice(0, 80)}`))
+  // Systems with projects (CASE): the picked project filters their tasks, flow and notices, and goes to TARS.
+  const [view, setView] = useState<string | null>(null) // system whose projects view is open
+  const [picker, setPicker] = useState<string | null>(null) // system whose project picker is open
+  const projects = useProjects(view !== null)
+  const activeRef = useRef(projects.active)
+  activeRef.current = projects.active
+  const { flow, action, events } = useFlow(systems, projects.active)
+  // A task changes state: a notice when it needs attention (amber or red: also spoken unless muted), and a quiet
+  // one when it finishes well. Working <-> waiting changes say nothing.
+  const tasks = useTasks((t, before) => {
+    const sys = systems.find((s) => s.id === t.system)
+    if (sys?.projects && t.status !== 'running') void projects.refresh()
+    if (!inActiveProject(t, activeRef.current)) return
+    const who = `${sys?.name ?? t.system}${t.project ? ` · ${t.project}` : ''}`
+    const text = `${who}: ${t.state.label}. ${t.task.slice(0, 80)}`
+    if (ALERT_TONES.includes(t.state.tone)) {
+      ;(t.state.tone === 'red' ? toast.error : toast.warning)(text)
+      voice.feed(`${sys?.name ?? t.system} task: ${t.state.label}.
+
+`)
+      voice.flush()
+    } else if (t.state.tone === 'ok' && before.key !== t.state.key) toast.success(text)
+  })
+  const projectSystems = systems.filter((s) => s.projects)
+  const mainProjects = projectSystems[0]
+  const mainSlug = mainProjects ? projects.active[mainProjects.id] : undefined
+  /** Put an order in the message box for the user to send (never sent on its own). */
+  const fillComposer = (t: string) => {
+    setText(t)
+    window.setTimeout(() => inputRef.current?.focus(), 0)
+  }
+  const pickProject = (system: string, slug: string) => {
+    if (busyRef.current) return notify('TARS está respondiendo; cambia de proyecto cuando termine.')
+    if (slug !== projects.active[system]) setProject(system, slug)
+  }
 
   const [text, setText] = useState('')
   const [listening, setListening] = useState(false)
@@ -164,6 +200,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const core = useRef<Core | null>(null)
   const convoRef = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const busyRef = useRef(false)
   busyRef.current = status.busy
 
@@ -237,6 +274,7 @@ export default function App() {
         beginTalk(true)
       } else if (e.key.toLowerCase() === 'm' && !typing() && !e.ctrlKey && !e.metaKey && !e.altKey) toggleMute()
       else if (e.key === 'Escape') {
+        // The projects view and picker close themselves (they catch Esc first).
         if (drawerRef.current) return setDrawer(false)
         voice.cancel()
         if (busyRef.current) interrupt()
@@ -286,11 +324,34 @@ export default function App() {
   const showSuggestions = !status.busy && !listening && !text.trim()
 
   const commands: Command[] = [
-    ...PROMPTS.map((p) => ({ id: `p-${p.label}`, group: 'Ask TARS' as const, label: p.label, hint: p.hint ?? `“${p.text}”`, disabled: status.busy, run: () => send(p.text) })),
-    { id: 'talk', group: 'Interface', label: 'Talk', keys: 'Space', disabled: !voice.canListen || status.busy, run: () => beginTalk(false) },
-    { id: 'new', group: 'Interface', label: 'New conversation', disabled: status.busy, run: () => void newConversation() },
-    { id: 'mute', group: 'Interface', label: muted ? 'Unmute voice' : 'Mute voice', keys: 'M', run: toggleMute },
-    { id: 'panel', group: 'Interface', label: 'Open systems and settings', run: () => setDrawer(true) },
+    ...PROMPTS.map((p) => ({ id: `p-${p.label}`, group: 'Preguntar a TARS' as const, label: p.label, hint: p.hint ?? `«${p.text}»`, disabled: status.busy, run: () => send(p.text) })),
+    ...projectSystems.flatMap((s): Command[] => [
+      { id: `view-${s.id}`, group: 'Proyectos', label: `Abrir tablero ${s.name}`, hint: 'Proyectos, tareas, órdenes y agentes', run: () => setView(s.id) },
+      ...(s.hub
+        ? HUB_ORDERS.map((o): Command => ({
+            id: `hub-${s.id}-${o.id}`,
+            group: 'Proyectos',
+            label: `${o.label} (todos los proyectos de ${s.name})`,
+            hint: `Coloca «${o.text}» en la caja de texto`,
+            run: () => fillComposer(o.text),
+          }))
+        : []),
+      { id: `switch-${s.id}`, group: 'Proyectos', label: 'Cambiar de proyecto', hint: `${s.name} · activo ${projects.active[s.id] ?? 'ninguno'}`, disabled: status.busy, run: () => (view ? setView(s.id) : setPicker(s.id)) },
+      ...(projects.status[s.id]?.data?.projects ?? [])
+        .filter((p) => p.slug !== projects.active[s.id])
+        .map((p) => ({
+          id: `to-${s.id}-${p.slug}`,
+          group: 'Proyectos' as const,
+          label: `Cambiar a ${p.name}`,
+          hint: `${s.name} · ${projects.status[s.id]?.data?.vaults.find((v) => v.id === p.vault)?.name ?? p.vault} · ${openTasks(p)} abiertas`,
+          disabled: status.busy,
+          run: () => pickProject(s.id, p.slug),
+        })),
+    ]),
+    { id: 'talk', group: 'Interfaz', label: 'Hablar', keys: 'Espacio', disabled: !voice.canListen || status.busy, run: () => beginTalk(false) },
+    { id: 'new', group: 'Interfaz', label: 'Nueva conversación', disabled: status.busy, run: () => void newConversation() },
+    { id: 'mute', group: 'Interfaz', label: muted ? 'Activar voz' : 'Silenciar voz', keys: 'M', run: toggleMute },
+    { id: 'panel', group: 'Interfaz', label: 'Abrir sistemas y ajustes', run: () => setDrawer(true) },
   ]
 
   const iconBtn = 'w-12 !px-0'
@@ -299,30 +360,44 @@ export default function App() {
   return (
     <>
       <div className="hud-backdrop" aria-hidden />
-      <div className="hud-grid" aria-hidden />
+      <div className="hud-grain" aria-hidden />
 
       {/* Systems rail (wide screens), centred core with the chat below; split screen while conversing. */}
       <div className="hud-layout" data-split={split} data-animate={animate || undefined}>
         <header className="area-head flex h-16 items-center gap-2">
           <div className="flex items-center gap-2.5">
-            <span className="size-2.5 rotate-45 border-[1.5px] border-hud-teal shadow-[0_0_8px_var(--color-hud-teal)]" />
+            <span className="size-2.5 rotate-45 border-[1.5px] border-hud-teal shadow-[0_0_10px_var(--color-hud-teal)]" />
             <span className="font-display text-lead font-semibold tracking-[0.28em] text-hud-fg">TARS</span>
-            <span className="hud-label ml-1 hidden text-hud-faint sm:inline">Agent hub</span>
-            <span title={status.link ? 'Connected' : 'No connection to the server'} className={`ml-1 size-1.5 rounded-full ${status.link ? 'bg-hud-ok' : 'bg-hud-danger'}`} />
+            <span title={status.link ? 'Conectado' : 'Sin conexión con el servidor'} className={`ml-0.5 size-1.5 rounded-full ${status.link ? 'bg-hud-ok shadow-[0_0_8px_var(--color-hud-ok)]' : 'bg-hud-danger'}`} />
           </div>
+          {projectSystems.map((s) => (
+            <div key={s.id} className="ml-2 min-w-0 sm:ml-4">
+              <ProjectPill system={s} st={projects.status[s.id]} slug={projects.active[s.id]} onPick={() => setPicker(s.id)} />
+            </div>
+          ))}
           <div className="ml-auto flex items-center gap-2">
+            {mainProjects && (
+              <button
+                type="button"
+                onClick={() => setView(mainProjects.id)}
+                title={`Abrir tablero de ${mainProjects.name}`}
+                className="hud-glass-pill hidden shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-meta whitespace-nowrap text-hud-dim transition-colors hover:!border-hud-teal/50 hover:text-hud-fg sm:flex"
+              >
+                Tablero {mainProjects.name}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setPalette(true)}
-              title="Commands (Ctrl K)"
-              className="mr-1 hidden items-center gap-2 rounded-full border border-hud-line px-3 py-1.5 text-meta text-hud-faint transition-colors hover:text-hud-fg md:flex"
+              title="Comandos (Ctrl K)"
+              className="hud-glass-pill mr-1 hidden shrink-0 items-center gap-2 rounded-full px-3 py-1.5 text-meta whitespace-nowrap text-hud-faint transition-colors hover:text-hud-fg md:flex"
             >
-              Commands <kbd className="rounded border border-hud-line px-1 text-label">Ctrl K</kbd>
+              Comandos <kbd className="rounded border border-hud-line px-1 text-label">Ctrl K</kbd>
             </button>
-            <GlassButton size="lg" className={iconBtn} icon={NewIcon} aria-label="New conversation" title="New conversation" disabled={status.busy} onClick={() => void newConversation()} />
-            <GlassButton size="lg" className={iconBtn} icon={muted ? MuteIcon : SoundIcon} aria-label={muted ? 'Unmute voice' : 'Mute voice'} title={muted ? 'Unmute voice (M)' : 'Mute voice (M)'} onClick={toggleMute} />
+            <GlassButton size="lg" className={iconBtn} icon={NewIcon} aria-label="Nueva conversación" title="Nueva conversación" disabled={status.busy} onClick={() => void newConversation()} />
+            <GlassButton size="lg" className={iconBtn} icon={muted ? MuteIcon : SoundIcon} aria-label={muted ? 'Activar voz' : 'Silenciar voz'} title={muted ? 'Activar voz (M)' : 'Silenciar voz (M)'} onClick={toggleMute} />
             <span className="relative">
-              <GlassButton size="lg" className={iconBtn} icon={PanelsIcon} aria-label="Systems and settings" title="Systems and settings" aria-expanded={drawer} onClick={() => setDrawer((d) => !d)} />
+              <GlassButton size="lg" className={iconBtn} icon={PanelsIcon} aria-label="Sistemas y ajustes" title="Sistemas y ajustes" aria-expanded={drawer} onClick={() => setDrawer((d) => !d)} />
               {running > 0 && (
                 <span className="pointer-events-none absolute -top-1 -right-1 grid size-5 place-items-center rounded-full bg-hud-amber text-label font-semibold text-black">{running}</span>
               )}
@@ -332,7 +407,7 @@ export default function App() {
 
         {rail && (
           <aside className="area-rail min-h-0 pb-5" aria-label="Agent systems">
-            <Hub systems={systems} flow={flow} tasks={tasks} />
+            <Hub systems={systems} flow={flow} tasks={tasks} active={projects.active} onOpen={setView} />
           </aside>
         )}
 
@@ -357,7 +432,7 @@ export default function App() {
         <div ref={convoRef} aria-live="polite" className={`area-chat hud-scroll flex min-h-0 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1.5 py-2 ${split ? 'pt-4' : 'max-h-[38vh]'}`}>
           {!started && (
             <p className="text-center text-small text-hud-dim">
-              Ask TARS anything. It hands the work to the right team of agents and you can watch them work around the core.
+              Pídele lo que necesites a TARS. Delega el trabajo al equipo adecuado y verás su actividad en vivo alrededor del núcleo.
             </p>
           )}
           {msgs.map((m) => (
@@ -382,16 +457,22 @@ export default function App() {
               material={listening ? 'tinted' : 'clear'}
               className={`${iconBtn} ${listening ? 'bg-emerald-500 text-white' : ''}`}
               icon={MicIcon}
-              aria-label={listening ? 'Stop listening' : 'Talk'}
-              title="Click to talk, or hold Space"
+              aria-label={listening ? 'Dejar de escuchar' : 'Hablar'}
+              title="Pulsa para hablar o mantén Espacio"
               disabled={!voice.canListen || status.busy}
               onClick={() => (voice.isListening() ? endTalk() : beginTalk(false))}
             />
-            <Composer value={text} onChange={setText} onSend={() => send(text)} />
+            <Composer
+              value={text}
+              onChange={setText}
+              onSend={() => send(text)}
+              inputRef={inputRef}
+              placeholder={mainSlug ? `Encargo para ${mainSlug}, o mantén Espacio para hablar…` : 'Habla o escribe…'}
+            />
             {status.busy ? (
-              <GlassButton type="button" size="lg" material="tinted" className={`${iconBtn} bg-amber-500 text-black`} icon={StopIcon} aria-label="Stop" title="Stop (Esc)" onClick={() => { interrupt(); voice.cancel() }} />
+              <GlassButton type="button" size="lg" material="tinted" className={`${iconBtn} bg-amber-500 text-black`} icon={StopIcon} aria-label="Detener" title="Detener (Esc)" onClick={() => { interrupt(); voice.cancel() }} />
             ) : (
-              <GlassButton type="submit" size="lg" material="tinted" className={`${iconBtn} bg-teal-600 text-white`} icon={SendIcon} aria-label="Send" title="Send (Enter)" disabled={!text.trim()} />
+              <GlassButton type="submit" size="lg" material="tinted" className={`${iconBtn} bg-teal-600 text-white`} icon={SendIcon} aria-label="Enviar" title="Enviar (Enter)" disabled={!text.trim()} />
             )}
           </form>
         </div>
@@ -400,21 +481,32 @@ export default function App() {
       {/* Drawer: systems and tasks (on small screens), voice and session info. */}
       <div className={`fixed inset-0 z-20 bg-black/40 transition-opacity duration-300 ${drawer ? 'opacity-100' : 'pointer-events-none opacity-0'}`} onClick={() => setDrawer(false)} aria-hidden />
       <aside
-        aria-label="Systems and settings"
+        aria-label="Sistemas y ajustes"
         inert={!drawer}
-        className={`hud-scroll fixed inset-y-0 right-0 z-30 flex w-[min(400px,100vw)] flex-col gap-4 overflow-y-auto border-l border-hud-line bg-hud-bg/80 p-4 backdrop-blur-md transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
+        className={`hud-glass-modal hud-scroll fixed inset-y-0 right-0 z-30 flex w-[min(400px,100vw)] flex-col gap-4 overflow-y-auto border-l border-hud-line p-4 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${
           drawer ? 'translate-x-0' : 'translate-x-full'
         }`}
       >
         <div className="flex items-center justify-between">
-          <h2 className="hud-label text-hud-fg">Systems and settings</h2>
-          <GlassButton className="w-10 !px-0" icon={CloseIcon} aria-label="Close" onClick={() => setDrawer(false)} />
+          <h2 className="hud-label text-hud-fg">Sistemas y ajustes</h2>
+          <GlassButton className="w-10 !px-0" icon={CloseIcon} aria-label="Cerrar" onClick={() => setDrawer(false)} />
         </div>
-        {!rail && <Hub systems={systems} flow={flow} tasks={tasks} />}
+        {!rail && (
+          <Hub
+            systems={systems}
+            flow={flow}
+            tasks={tasks}
+            active={projects.active}
+            onOpen={(id) => {
+              setDrawer(false)
+              setView(id)
+            }}
+          />
+        )}
         <div className="mt-auto flex flex-col gap-3 pt-3">
           {voice.canSpeak && voiceOptions.length > 0 && (
             <GlassSelect
-              label="Voice for the answers"
+              label="Voz para las respuestas"
               className="w-full"
               options={voiceOptions}
               value={voiceName || null}
@@ -427,28 +519,54 @@ export default function App() {
           )}
           <div className="flex flex-wrap gap-2">
             <Pill>{status.model}</Pill>
-            <Pill>${status.totalCost.toFixed(4)} this session</Pill>
+            <Pill>${status.totalCost.toFixed(4)} esta sesión</Pill>
           </div>
-          <p className="text-meta text-hud-faint">Ctrl K: commands · Space: talk · Enter: send · M: mute · Esc: stop</p>
+          <p className="text-meta text-hud-faint">Ctrl K: comandos · Espacio: hablar · Enter: enviar · M: silenciar · Esc: detener</p>
         </div>
       </aside>
 
       <GlassDialog alert controller={ask.controller}>
         <GlassDialogContent>
-          <GlassDialogTitle>Start a new conversation?</GlassDialogTitle>
-          <GlassDialogDescription>TARS will start without this conversation's context. Claude Code keeps the current one in its history.</GlassDialogDescription>
+          <GlassDialogTitle>¿Empezar una conversación nueva?</GlassDialogTitle>
+          <GlassDialogDescription>TARS arrancará sin el contexto de esta conversación. Claude Code conserva la actual en su historial.</GlassDialogDescription>
           <GlassDialogFooter>
-            <GlassDialogClose>Cancel</GlassDialogClose>
+            <GlassDialogClose>Cancelar</GlassDialogClose>
             <GlassDialogClose variant="solid" value="confirm">
-              Start over
+              Empezar de cero
             </GlassDialogClose>
           </GlassDialogFooter>
         </GlassDialogContent>
       </GlassDialog>
 
+      <ProjectView
+        open={view !== null}
+        system={systems.find((s) => s.id === view)}
+        st={view ? projects.status[view] : undefined}
+        slug={view ? projects.active[view] : undefined}
+        tasks={tasks}
+        flow={flow}
+        events={events}
+        busy={status.busy}
+        paused={palette}
+        onPick={(slug) => view && pickProject(view, slug)}
+        onAsk={(t) => {
+          setView(null)
+          fillComposer(t)
+        }}
+        onClose={() => setView(null)}
+      />
+      <ProjectPicker
+        open={picker !== null}
+        system={systems.find((s) => s.id === picker)}
+        st={picker ? projects.status[picker] : undefined}
+        slug={picker ? projects.active[picker] : undefined}
+        onPick={(slug) => picker && pickProject(picker, slug)}
+        onClose={() => setPicker(null)}
+      />
+
       <CommandPalette open={palette} onClose={() => setPalette(false)} commands={commands} />
 
-      <GlassToaster side="bottom" align="end" title="Notifications" aria-label="Notifications" labels={{ less: 'Show less', clear: 'Clear' }} />
+      <GlassToaster side="bottom" align="end" title="Notificaciones" aria-label="Notificaciones" labels={{ less: 'Mostrar menos', clear: 'Limpiar' }} />
     </>
   )
 }

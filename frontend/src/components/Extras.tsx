@@ -5,24 +5,23 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 export type Prompt = { label: string; text: string; hint?: string }
 
 export const PROMPTS: Prompt[] = [
-  { label: 'What do I have today?', text: 'What do I have today?', hint: 'Calendar, mail and meeting follow-ups' },
-  { label: 'Summarise my inbox', text: 'Summarise my inbox: what needs a reply and what is urgent?' },
-  { label: 'My action items', text: 'What action items do I have from recent meetings?' },
-  { label: 'Add dark mode', text: 'Add a dark mode to the portfolio site that follows the system preference, with tests, and open a PR if possible.', hint: 'Code agents: plan, code, test, review' },
-  { label: 'How are my tasks?', text: 'How are the tasks I delegated going?' },
+  { label: '¿Qué hay de nuevo?', text: '¿Qué hay de nuevo hoy?', hint: 'Correo, agenda, bloqueos y tareas nuevas' },
+  { label: 'Estado del proyecto', text: 'Resume el estado del proyecto activo y qué está pendiente' },
+  { label: '¿Cómo van las órdenes?', text: '¿Cómo van las órdenes que te he encargado?' },
+  { label: 'Briefing global', text: 'Haz un briefing diario de todos los proyectos de CASE', hint: 'Hub de CASE: todos los proyectos' },
 ]
 
 export function Suggestions({ items, onPick }: { items: Prompt[]; onPick: (p: Prompt) => void }) {
   if (!items.length) return null
   return (
-    <div className="flex flex-wrap gap-2" aria-label="Suggestions">
+    <div className="flex flex-wrap gap-2" aria-label="Sugerencias">
       {items.map((p) => (
         <button
           key={p.label}
           type="button"
           title={p.hint}
           onClick={() => onPick(p)}
-          className="rounded-full border border-hud-line bg-white/[0.03] px-3 py-1 text-meta text-hud-dim transition-colors duration-200 hover:border-hud-teal/50 hover:text-hud-fg focus-visible:outline-2 focus-visible:outline-hud-teal"
+          className="hud-glass-pill rounded-full px-3.5 py-1 text-meta text-hud-dim transition-colors duration-200 hover:border-hud-teal/50 hover:text-hud-fg focus-visible:outline-2 focus-visible:outline-hud-teal"
         >
           {p.label}
         </button>
@@ -31,7 +30,7 @@ export function Suggestions({ items, onPick }: { items: Prompt[]; onPick: (p: Pr
   )
 }
 
-export type Command = { id: string; group: 'Ask TARS' | 'Interface'; label: string; hint?: string; keys?: string; disabled?: boolean; run: () => void }
+export type Command = { id: string; group: 'Preguntar a TARS' | 'Proyectos' | 'Interfaz'; label: string; hint?: string; keys?: string; disabled?: boolean; run: () => void }
 
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
@@ -82,14 +81,14 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
 
   let lastGroup = ''
   return (
-    <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/50 px-4 pt-[14vh] backdrop-blur-[2px]" onMouseDown={onClose}>
+    <div className="fixed inset-0 z-40 flex items-start justify-center bg-black/55 px-4 pt-[14vh] backdrop-blur-sm" onMouseDown={onClose}>
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Commands"
+        aria-label="Comandos"
         onMouseDown={(e) => e.stopPropagation()}
         onKeyDown={onKey}
-        className="w-full max-w-[560px] overflow-hidden rounded-2xl border border-hud-line bg-hud-bg/90 shadow-[0_24px_80px_rgba(0,0,0,0.6)] backdrop-blur-xl"
+        className="hud-glass-modal w-full max-w-[560px] overflow-hidden rounded-2xl"
       >
         <div className="flex items-center gap-3 border-b border-hud-line px-4">
           <Search width="1.1em" height="1.1em" strokeWidth={1.8} className="shrink-0 text-hud-faint" />
@@ -97,8 +96,8 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
             ref={input}
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Ask for something or search an action…"
-            aria-label="Search commands"
+            placeholder="Pide algo o busca una acción…"
+            aria-label="Buscar comandos"
             role="combobox"
             aria-expanded="true"
             aria-controls="hud-commands"
@@ -110,7 +109,7 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
         <ul id="hud-commands" ref={list} role="listbox" className="hud-scroll max-h-[50vh] overflow-y-auto p-2">
           {shown.length === 0 && (
             <li className="px-3 py-6 text-center text-small text-hud-faint">
-              Nothing matches. Press <b className="text-hud-dim">Esc</b> and ask TARS directly.
+              Sin resultados. Pulsa <b className="text-hud-dim">Esc</b> y pregúntale directamente a TARS.
             </li>
           )}
           {shown.map((c, i) => {
@@ -125,7 +124,7 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
                   aria-disabled={c.disabled || undefined}
                   onMouseMove={() => setSel(i)}
                   onClick={() => run(c)}
-                  className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2 ${i === sel ? 'bg-white/[0.07]' : ''} ${c.disabled ? 'cursor-not-allowed opacity-40' : ''}`}
+                  className={`flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2 transition-colors ${i === sel ? 'bg-hud-teal/12 text-hud-fg' : ''} ${c.disabled ? 'cursor-not-allowed opacity-40' : ''}`}
                 >
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-small text-hud-fg">{c.label}</span>
@@ -138,9 +137,9 @@ export function CommandPalette({ open, onClose, commands }: { open: boolean; onC
           })}
         </ul>
         <div className="flex gap-4 border-t border-hud-line px-4 py-2 text-label text-hud-faint">
-          <span>↑↓ move</span>
-          <span>Enter run</span>
-          <span className="ml-auto">Ctrl K open and close</span>
+          <span>↑↓ mover</span>
+          <span>Enter ejecutar</span>
+          <span className="ml-auto">Ctrl K abrir y cerrar</span>
         </div>
       </div>
     </div>
