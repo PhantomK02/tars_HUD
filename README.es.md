@@ -1,69 +1,101 @@
 # TARS HUD
 
-**Un hub local para tus agentes de IA.** Hablas con un solo asistente, por voz o por texto, y él encarga cada
-trabajo al equipo de agentes adecuado: agentes personales que leen tu correo, tu calendario y tus reuniones, o
-agentes de código que planifican, programan, prueban y revisan un cambio. Los ves trabajar en directo alrededor de
-un núcleo animado.
+**Un hub espacial local para tus sistemas de agentes de IA.** Hablas con un solo asistente, por voz o por texto, y él
+delega cada trabajo al equipo adecuado: agentes personales que leen tu correo, calendario y reuniones, agentes de
+código que planifican, programan, prueban y revisan cambios, o sistemas multiproyecto como CASE con vaults y espacios
+aislados. Los ves trabajar en directo alrededor de un núcleo 3D animado sobre una interfaz **Abyssal Glass**.
 
 [Read in English](README.md)
+
+![Interfaz principal de TARS HUD: tema Abyssal Glass, núcleo 3D, barra de sistemas, pastilla de proyecto y órdenes recientes](docs/hud-home.png)
+
+## Qué incluye
+
+- **Una conversación, varios sistemas de agentes.** TARS (el orquestador) decide qué sistema debe hacer cada trabajo,
+  lo delega y te informa del resultado. Nunca hace el trabajo él mismo.
+- **Flujo orbital en directo.** Cuando un sistema trabaja, el núcleo 3D se encoge y el flujo se despliega a su
+  alrededor: el sistema en la órbita interior y sus agentes en la exterior, con pulsos de luz por las conexiones. Al
+  pasar el ratón por cualquier nodo ves qué está haciendo.
+- **Salud de órdenes y juez sin coste.** El HUD sigue cada orden delegada leyendo procesos y transcripciones (nunca
+  llamando al modelo): distingue trabajo activo, procesos largos en curso (`Waiting on pytest · 2 min`), silencios sin
+  actividad, procesos caídos y cortes por límite de uso, y ejecuta automáticamente el `verify_command` del sistema
+  tras un `STATUS: DONE`.
+- **Vista multiproyecto (conector CASE).** Los sistemas con varios proyectos aislados tienen un selector siempre
+  visible en la cabecera y un tablero completo de solo lectura (Kanban por estado, reglas, acciones del hub, órdenes,
+  repositorios, agentes en directo, diario e investigación). Incluye datos ficticios de ejemplo para probarlo sin
+  instalar ningún sistema externo.
+- **Modular y local.** Cada sistema es una carpeta con un `system.toml` y un proyecto de Claude Code. Tus sistemas
+  privados y ajustes de máquina van en `config.local.toml` (ignorado por git).
+- **Voz y teclado.** Mantén `Espacio` para hablar (Web Speech API), respuestas habladas silenciables al instante (`M`)
+  y paleta de comandos (`Ctrl K`).
+- **Seguro por defecto.** Solo escucha en `127.0.0.1`, rechaza orígenes externos, aplica hooks de seguridad en cada
+  sistema y pide confirmación en el HUD para herramientas no preautorizadas.
+
+## Recorrido por la interfaz
+
+### Flujo de agentes en directo y vista dividida
+
+Al delegar un encargo, el flujo se ilumina alrededor del núcleo; en pantallas anchas, al iniciar una conversación la
+interfaz pasa suavemente a pantalla dividida con los sistemas y órdenes a la izquierda.
 
 ![TARS delegando en el asistente personal: el agente de correo se ilumina alrededor del núcleo](docs/hud-flow.png)
 
 ![La respuesta en pantalla dividida, con los sistemas y los encargos a la izquierda](docs/hud-answer.png)
 
-La interfaz y los agentes vienen en inglés. Para usarla en español, cambia `[voice] lang = "es-ES"` en
-`config.toml` y escribe o habla en español: los agentes suelen responder en el idioma en que les hablas.
+### Tablero multiproyecto y Kanban (CASE)
 
-## Qué hace
+Abre el espacio de proyectos desde el botón **Tablero CASE** de la cabecera o desde la tarjeta del sistema: proyectos
+agrupados por vault, reglas activas, tarea en curso, órdenes delegadas, Kanban de 4 columnas, repositorios, agentes en
+vivo, diario e investigación.
 
-- **Una conversación, varios sistemas de agentes.** TARS (el orquestador) decide qué sistema hace cada trabajo, se
-  lo delega y te informa. Nunca hace el trabajo él mismo.
-- **Flujo de trabajo en directo.** Cuando un sistema trabaja, el núcleo se encoge y el flujo se despliega a su
-  alrededor: el sistema en la órbita interior y sus agentes en la exterior, con pulsos de luz por las conexiones.
-  Al pasar el ratón por un nodo ves qué está haciendo.
-- **Dos sistemas incluidos:**
-  - **Asistente personal**: agentes de correo, calendario y reuniones. Resume tu día, detecta lo que necesita
-    respuesta y saca tus tareas pendientes. Puede escribir borradores y nunca envía nada.
-  - **Agentes de código**: agentes que planifican, programan, prueban y revisan. Implementan un cambio, pasan los
-    tests, lo revisan y, si el proyecto es un repositorio git con remoto, abren una pull request.
-- **Modular.** Un sistema es una carpeta con un `system.toml` y un proyecto de Claude Code. Añade el tuyo y aparece
-  en el HUD.
-- **Voz.** Pulsar para hablar (mantén Espacio) y respuestas habladas, con la Web Speech API del navegador.
-- **Seguro por defecto.** Solo escucha en 127.0.0.1. Cada proyecto tiene un hook de seguridad, y las herramientas
-  no preautorizadas necesitan tu permiso en el HUD.
+![Vista multiproyecto CASE en Abyssal Glass: vaults, reglas, tablero Kanban, órdenes y agentes](docs/hud-projects.png)
 
-## Cómo funciona
+### Selector de proyecto y paleta de comandos
+
+Cambia de proyecto activo desde la pastilla superior sin salir de la conversación, o pulsa `Ctrl K` para buscar
+acciones, proyectos, órdenes del hub y atajos de la interfaz.
+
+![Selector de proyectos agrupado por vault](docs/hud-picker.png)
+
+![Paleta de comandos (Ctrl K) con sugerencias, acciones de proyecto y atajos](docs/hud-palette.png)
+
+## Arquitectura
 
 ```mermaid
 flowchart LR
-    Tu["Tú<br/>voz o texto"] --> HUD["TARS HUD<br/>navegador + FastAPI en 127.0.0.1"]
+    Tu["Tú<br/>voz o texto"] --> HUD["TARS HUD<br/>React + FastAPI en 127.0.0.1"]
     HUD <-->|Claude Agent SDK| TARS["TARS<br/>orchestrator/"]
     TARS -->|delegate.py| P["Asistente personal<br/>systems/personal"]
     TARS -->|delegate.py| C["Agentes de código<br/>systems/code"]
+    TARS -->|delegate.py --project / --hub| K["Sistema multiproyecto<br/>p. ej. CASE (repo externo)"]
     P --> PA["Correo · Calendario · Reuniones"]
     C --> CA["Plan · Código · Tests · Revisión"]
-    P & C -.->|transcripciones de Claude Code, solo lectura| HUD
+    K --> KA["PM · Developer · Code Review · Git · …"]
+    P & C & K -.->|transcripciones, estado y PIDs, solo lectura| HUD
 ```
 
-- **`orchestrator/`** es el proyecto de Claude Code de TARS: su `CLAUDE.md` (papel y reglas), permisos, un hook de
-  seguridad y `scripts/delegate.py`. Ese script ejecuta `claude -p "<encargo>"` dentro de la carpeta de un sistema
-  y registra el encargo en `orchestrator/registry/`.
-- **`systems/<id>/`** es un proyecto de Claude Code por sistema de agentes: `system.toml` (nombre, icono y agentes
-  que muestra el HUD), `CLAUDE.md` (cómo trabaja el coordinador), `.claude/agents/*.md` (los subagentes) y
-  `.claude/settings.json` (permisos y hook de seguridad).
-- **`server/`** (FastAPI) mantiene una sesión con TARS mediante el Claude Agent SDK y la transmite al navegador por
-  WebSocket. Sigue las transcripciones de Claude Code de los sistemas para dibujar el flujo y lee el registro de
-  encargos, sin escribir nada ni llamar al modelo por su cuenta.
-- **`frontend/`** (React 19, Vite, Tailwind v4) es el HUD: el núcleo animado en Canvas, el chat, la voz, la
-  columna de sistemas, los encargos y una paleta de comandos (Ctrl K).
+- **`orchestrator/`** — Proyecto de Claude Code de TARS (`CLAUDE.md`, permisos, hook de seguridad) y
+  `scripts/delegate.py`, que lanza `claude -p`, registra PID y sesión en `orchestrator/registry/`, analiza el JSON
+  completo + la línea `STATUS:` y ejecuta `verify_command`.
+- **`systems/<id>/`** — Un proyecto de Claude Code por sistema: `system.toml` (nombre, icono, agentes, verificación y
+  comandos de proyecto opcionales), `CLAUDE.md`, `.claude/agents/*.md` y `.claude/settings.json`.
+  - Incluye **Asistente personal** (`systems/personal`), **Agentes de código** (`systems/code`) y un conector opcional
+    para **CASE** (`systems/case`, un proyecto independiente que se enlaza mediante `config.local.toml`).
+- **`server/`** — Backend FastAPI + WebSocket:
+  - `session.py`: sesión persistente con TARS mediante el Claude Agent SDK con streaming y avisos de permiso.
+  - `flow.py`: lector de solo lectura de las transcripciones de Claude Code (subagentes y skills) para el flujo vivo.
+  - `orders.py` y `shared/procs.py`: calcula salud de órdenes, silencios, espera en herramientas y procesos caídos.
+  - `projects.py`: consulta `status_command` (validado contra `server/schemas/case_status.schema.json`), filtra rutas
+    locales y usa `server/sample/case_status.json` si el sistema externo no está instalado.
+- **`frontend/`** — React 19, Vite, Tailwind v4, componentes Liquid Glass y núcleo 3D en Canvas (`lib/core.ts`).
 
 ## Requisitos
 
-- [Claude Code](https://docs.claude.com/en/docs/claude-code) instalado y con la sesión iniciada (`claude` en el
-  PATH). TARS usa tu propia cuenta de Claude; el uso cuenta como cualquier sesión de Claude Code.
+- [Claude Code](https://docs.claude.com/en/docs/claude-code) instalado y con la sesión iniciada (`claude` en el PATH).
+  TARS usa tu propia cuenta de Claude; el consumo cuenta como cualquier sesión normal de Claude Code.
 - Python 3.11 o superior.
-- Node.js 18 o superior (para la interfaz y los hooks de seguridad).
-- Opcional: la CLI de GitHub (`gh`), para que los agentes de código abran pull requests.
+- Node.js 18 o superior (para la interfaz web y los hooks de seguridad).
+- Opcional: la CLI de GitHub (`gh`), para que los agentes de código puedan abrir pull requests.
 
 ## Puesta en marcha
 
@@ -73,13 +105,13 @@ cd tars_HUD
 ```
 
 **1. Marca la carpeta como de confianza una vez.** Ejecuta `claude` en la raíz del repositorio, acepta el aviso de
-confianza y sal. Claude Code ignora los permisos y los hooks de un proyecto hasta que su carpeta es de confianza, y
-sin ellos los sistemas delegados no pueden usar sus herramientas (tests, git...).
+confianza y sal. Claude Code ignora permisos y hooks hasta confiar en la carpeta, y sin ellos los sistemas delegados
+no pueden ejecutar sus herramientas (tests, git…).
 
 **2. Arranca el HUD.**
 
 ```powershell
-# Windows
+# Windows (PowerShell o doble clic en start.bat)
 .\start.ps1
 ```
 
@@ -88,172 +120,172 @@ sin ellos los sistemas delegados no pueden usar sus herramientas (tests, git...)
 ./start.sh
 ```
 
-La primera vez crea el entorno de Python, instala las dependencias y compila la interfaz. Después abre
+La primera ejecución crea `.venv`, instala las dependencias de Python y Node y compila la interfaz web. Después abre
 <http://127.0.0.1:8770>.
 
-**3. Pruébalo.** Pulsa una sugerencia o pregunta:
+**3. Pruébalo nada más clonarlo.** Pulsa una sugerencia o pregunta:
 
-- "What do I have today?" (¿Qué tengo hoy?)
-- "Summarise my inbox: what needs a reply?" (Resume mi correo)
-- "Add a dark mode to the portfolio site, with tests." (Añade modo oscuro a la web)
+- «¿Qué tengo hoy?»
+- «Resume mi correo: ¿qué necesita respuesta?»
+- «Añade modo oscuro a la web de ejemplo, con tests.»
 
-El asistente personal lee los datos de ejemplo de `systems/personal/data/` y los agentes de código trabajan sobre
-la web de ejemplo de `systems/code/workspace/portfolio/`, así que todo funciona nada más clonarlo.
+El asistente personal lee los datos de ejemplo en `systems/personal/data/` y los agentes de código trabajan sobre la
+web de ejemplo en `systems/code/workspace/portfolio/`.
 
-También puedes delegar desde una terminal: `python orchestrator/scripts/delegate.py --list`.
+También puedes delegar desde terminal: `python orchestrator/scripts/delegate.py --list`.
+
+## Atajos de teclado
+
+| Atajo | Acción |
+|---|---|
+| `Ctrl K` / `⌘ K` | Abrir / cerrar la paleta de comandos |
+| `Espacio` (mantener, fuera del cuadro de texto) | Pulsar para hablar |
+| `Enter` / `Mayús+Enter` | Enviar mensaje / salto de línea |
+| `M` | Silenciar / activar la voz |
+| `Esc` | Cerrar modal o panel, o detener a TARS si está respondiendo |
+
+## Configuración y ajustes locales
+
+Los valores por defecto viven en `config.toml` (puerto, modelos, timeout, idioma de voz). Tus ajustes locales,
+sistemas privados y personalizaciones van en **`config.local.toml`** (ignorado por git, se fusiona sobre `config.toml`):
+
+```toml
+# config.local.toml (ignorado por git)
+
+[voice]
+lang = "es-ES"
+
+[orchestrator]
+# Reglas privadas opcionales añadidas al prompt de TARS en esta máquina
+local_instructions = "../mi-tars-privado/orchestrator.md"
+
+[systems]
+# Cargar sistemas de agentes privados fuera de este repositorio
+extra = ["../mi-tars-privado/systems"]
+# Ocultar sistemas de ejemplo en tu máquina sin modificar el repositorio
+disabled = ["personal", "code"]
+
+[systems.case]
+# Conectar un repositorio independiente de CASE en esta máquina
+system_dir = "C:/ruta/a/CASE"
+```
 
 ## Usa tus propios datos
 
-**Correo y calendario.** Sustituye los ficheros de `systems/personal/data/` por los tuyos (en Markdown: un correo
-por fichero en `inbox/`, un `calendar.md` semanal y una nota por reunión en `meetings/`), o conecta servicios
-reales por MCP. Para eso, copia `systems/personal/.mcp.json.example` a `.mcp.json` (ignorado por git), añade los
-servidores MCP de tu proveedor de correo y calendario y guarda sus credenciales en variables de entorno. Los
-agentes usan las herramientas MCP si están disponibles y, si no, los ficheros locales.
-
-**Tu propio repositorio.** En `systems/code/system.toml`, apunta `workspace` a tu proyecto y pon en
-`verify_command` cómo se lanzan sus tests (los lanza el agente de tests, y TARS HUD los vuelve a lanzar tras un DONE
-para verificar el trabajo). Si está fuera de la carpeta de TARS, añádelo a `additionalDirectories` en
-`systems/code/.claude/settings.json` y añade allí su comando de tests a la lista de permitidos: las ejecuciones en
-segundo plano no pueden pedir aprobación. Cuando el proyecto es un repositorio git propio con remoto y tienes `gh`,
-los agentes trabajan en una rama `tars/<nombre>` y abren una pull request. Fusionarla te toca a ti.
+- **Correo y calendario.** Sustituye los ficheros Markdown en `systems/personal/data/` (`inbox/`, `calendar.md`,
+  `meetings/`), o copia `systems/personal/.mcp.json.example` a `.mcp.json` (ignorado por git) para conectar servidores
+  MCP reales de correo y calendario.
+- **Tu propio repositorio.** En `systems/code/system.toml`, apunta `workspace` a tu proyecto y pon en `verify_command`
+  su batería de tests. Si vive fuera de `tars_HUD`, añádelo a `additionalDirectories` y permite el comando de tests en
+  `systems/code/.claude/settings.json`.
 
 ## Añade tu propio sistema
 
-1. Crea `systems/<id>/` con:
-   - `system.toml` (ver el ejemplo del [README en inglés](README.md#add-your-own-system)): nombre, descripción,
-     icono, orden y la lista de agentes.
-   - `CLAUDE.md`: qué hace el sistema y cómo debe usar sus agentes el coordinador.
+1. Crea `systems/<id>/` (o en una carpeta privada listada en `[systems] extra` de `config.local.toml`) con:
+   - `system.toml` (ver el ejemplo en el [README en inglés](README.md#add-your-own-system)): nombre, descripción,
+     icono, orden y lista de agentes.
+   - `CLAUDE.md`: rol, flujo de trabajo y regla de cierre `STATUS:`.
    - `.claude/agents/<agente>.md`: un fichero por subagente (nombre, descripción, herramientas, modelo).
-   - `.claude/settings.json`: los comandos que puede ejecutar sin preguntar y un hook de seguridad (copia uno de
-     los sistemas existentes; `shared/guard.mjs` tiene las reglas comunes).
+   - `.claude/settings.json`: comandos preautorizados y hook de seguridad (`shared/guard.mjs` tiene las reglas comunes).
 2. Reinicia el HUD. TARS verá el sistema nuevo en su contexto y en `delegate.py --list`.
 
-## Estados de las órdenes
+## Estados de las órdenes y juez de verificación
 
-El HUD muestra cómo va cada tarea delegada, calculado con ficheros y procesos (nunca preguntando a un modelo):
+El HUD calcula el estado de cada orden delegada a partir de ficheros y procesos (nunca llamando al modelo):
 
 | Estado | Cuándo |
 |---|---|
-| Working | el proceso vive y ha hecho algo en los últimos minutos |
-| Waiting on `npm test` · 6 min | sigue en marcha una herramienta (o un comando lanzado en segundo plano): no es un cuelgue |
-| No activity | vivo, sin herramientas en marcha y sin hacer nada durante `quiet_minutes` (system.toml, 5 por defecto) |
-| Crashed | el registro dice que sigue en marcha, pero el proceso ya no existe (se comprueba por PID y hora de inicio) |
-| Interrupted | cortada por un límite de uso, el máximo de turnos, un error durante la ejecución o el timeout |
-| Finished without confirming | la respuesta no trae la línea `STATUS:` (una ejecución cortada por un límite nunca la escribe) |
-| Blocked / Needs confirmation | el sistema terminó con `STATUS: BLOCKED` o `STATUS: NEEDS_CONFIRMATION` |
-| Done / Verified / Verification failed | `STATUS: DONE`, y después el `verify_command` del sistema, sin modelo |
-| Done · no verification configured | la comprobación se ejecutó pero no había nada que verificar (CASE: todos los repos SKIP) |
-| Done · verification not run | la comprobación no pudo ejecutarse tal como está configurada (`verify_error_codes`; CASE: proyecto o tarea inexistente) |
+| Working | El proceso vive y ha tenido actividad reciente |
+| Waiting on `pytest` · 2 min | Hay una herramienta o comando en segundo plano en marcha: no es un cuelgue |
+| No activity | Vivo, sin herramientas abiertas y sin actividad durante `quiet_minutes` (5 min por defecto) |
+| Crashed | Figura en curso pero el proceso ya no existe (comprobado por PID y hora de inicio) |
+| Interrupted | Cortado por límite de uso, máximo de turnos, error de ejecución o timeout |
+| Finished without confirming | La salida no incluye la línea de cierre `STATUS:` |
+| Blocked / Needs confirmation | El sistema cerró con `STATUS: BLOCKED` o `STATUS: NEEDS_CONFIRMATION` |
+| Done / Verified / Verification failed | `STATUS: DONE`, seguido de `verify_command` sin llamar a ningún modelo |
+| Done · no verification configured | La comprobación corrió sin nada que verificar (p. ej. todos los repos omitidos) |
+| Done · verification not run | La comprobación devolvió un error de configuración (`verify_error_codes`) |
 
-`STATUS: DONE` significa que la orden terminó. Nunca cambia el estado de una tarea del proyecto: las tareas de CASE
-solo cambian en CASE, y solo el usuario las marca como hechas. La vista de proyectos muestra el estado de la tarea
-según CASE y, junto a la tarea en curso, cómo fue su última orden (`delegate.py --task-id BIL-013` liga una orden a
-una tarea).
-
-El `CLAUDE.md` de cada sistema le pide terminar con `STATUS: DONE | BLOCKED | NEEDS_CONFIRMATION — <motivo>`.
-`delegate.py` lee el JSON completo de `claude -p` (`is_error`, `subtype`) y el stderr, guarda en el registro de
-tareas el PID, el id de sesión y el resultado, y lanza `verify_command` tras un DONE. Cuando una tarea pasa a ámbar
-o rojo, el HUD lo avisa y lo dice en voz alta salvo que la voz esté silenciada.
-
-Dos avisos de Claude Code tienen su propio motivo, con la solución, en vez de un fallo sin explicación: una carpeta de
-proyecto en la que aún no se ha aceptado la confianza (se ignoran sus directorios adicionales, así que la orden queda
-sin confirmar: abre `claude` allí una vez y acepta) y un inicio de sesión a punto de caducar o caducado (ejecuta
-`claude setup-token` para trabajos desatendidos).
+`STATUS: DONE` significa que la orden terminó — nunca cambia el estado de una tarea en CASE (solo el usuario marca
+tareas como hechas). Dos avisos de Claude Code se muestran con su solución: una carpeta sin confianza (abrir `claude`
+allí una vez y aceptar) y una sesión a punto de caducar o caducada (ejecutar `claude setup-token` para trabajos sin
+supervisión).
 
 ```toml
 # system.toml
-verify_command = 'node --test "workspace/portfolio/tests/*.test.mjs"'   # o una lista con {system_dir}, {project}, {task}
+verify_command = 'node --test "workspace/portfolio/tests/*.test.mjs"'   # o lista con {system_dir}, {project}, {task}
 verify_timeout = 300
-verify_error_codes = []           # códigos de salida que significan "no se pudo ejecutar así", no "falla"
+verify_error_codes = []
 quiet_minutes = 5
 ```
 
 Tests (sin red ni modelo): `python -m unittest discover -s tests`. Con `CASE_DIR` apuntando a una copia de CASE,
-también se prueban sus comandos reales `status` y `workspace` sobre un mundo inventado.
+también ejecuta tests de integración contra sus comandos reales `status` y `workspace`.
 
-## Sistemas con proyectos
+## Sistemas con proyectos (integración con CASE)
 
-Algunos sistemas tienen varios proyectos que no deben mezclarse, cada uno con sus repositorios, su proveedor de
-git y sus reglas. [CASE](systems/case/system.toml) es el primero. Un sistema lo activa en su `system.toml`:
-
-```toml
-system_dir = ""                  # vive en su propio repositorio: su carpeta va en config.local.toml
-workspace_command = ["python", "{system_dir}/scripts/case.py", "workspace", "--project", "{project}"]  # dónde corre cada tarea
-requires_project = true           # delegate.py rechaza las tareas sin --project <slug>
-project_env = "CASE_PROJECT"      # el slug también llega a la sesión aquí, para el hook del propio sistema
-plugin = "case"                   # sus skills llegan como skills de plugin (case:developer): se quita el prefijo
-plugin_dir = "{system_dir}/plugin"   # opcional: claude -p --plugin-dir, por si falla la instalación del usuario
-status_command = ["python", "{system_dir}/scripts/case.py", "status", "--json"]   # solo lectura, sin modelo
-status_sample = "../../server/sample/case_status.json"                              # mientras no está instalado
-```
+Los sistemas que gestionan varios proyectos aislados lo declaran en su `system.toml` (`systems/case/system.toml` es el
+adaptador de referencia para el proyecto independiente CASE):
 
 ```toml
-# config.local.toml (ignorado por git, se aplica sobre config.toml)
-[systems.case]
-system_dir = "/ruta/a/CASE"
+system_dir = ""
+workspace_command = ["python", "{system_dir}/scripts/case.py", "workspace", "--project", "{project}"]
+hub_command = ["python", "{system_dir}/scripts/case.py", "hub"]
+requires_project = true
+project_env = "CASE_PROJECT"
+plugin = "case"
+plugin_dir = "{system_dir}/plugin"
+status_command = ["python", "{system_dir}/scripts/case.py", "status", "--json"]
+status_sample = "../../server/sample/case_status.json"
+status_schema = "../../server/schemas/case_status.schema.json"
 ```
 
-- **Pastilla de proyecto.** La cabecera muestra siempre el proyecto activo (`◆ CASE · billing-api ▾`) con su
-  vault, su proveedor de git y sus reglas. Se cambia desde la pastilla o desde Ctrl K. El HUD lo añade a cada
-  mensaje para TARS, y TARS lo pasa como `--project`; si nombras otro proyecto, pregunta antes.
-- **Vista de proyectos.** Pulsa la tarjeta del sistema (o Ctrl K; Esc la cierra): proyectos por vault, la tarea en
-  curso, las órdenes que TARS mandó a ese proyecto con su estado, las tareas por estado, repositorios y pull
-  requests, los agentes (skills) trabajando en directo, y el diario y el research recientes. Es de solo lectura: un
-  botón pone la orden en el campo de texto y la envías tú.
-- **Skills como agentes.** El flujo en directo enciende los agentes de un sistema tanto si son subagentes (la
-  herramienta `Agent`) como skills (la herramienta `Skill`, o una tarea que empieza por `/<skill>`). Un skill cuenta
-  como activo hasta que empieza otro o termina el turno. Los subagentes que comparten un tipo genérico (CASE lanza
-  code-reviewer y refuter como general-purpose) se identifican con `match_description` en `system.toml`, un texto
-  que contiene su descripción; siguen encendidos hasta que vuelve su resultado, y entonces se enciende otra vez el
-  skill anterior.
-- El comando de estado se ejecuta cada 60 s (cada 10 s con la vista abierta). Al navegador solo llega una lista fija
-  de campos, así que nunca llegan rutas locales. Solo se usan datos reales si el comando termina con código 0 y un
-  estado válido según `server/schemas/case_status.schema.json` (copia del esquema de CASE); si no, el HUD muestra
-  datos de ejemplo ficticios marcados como **SAMPLE**, con el motivo, y a TARS se le indica que no delegue en él.
-- **Dónde corren las tareas.** Cada tarea de CASE corre en la carpeta de su proyecto (`workspace_command`), que
-  tiene los ajustes del proyecto, el hook de aislamiento de CASE y sus repositorios; el proyecto llega a la sesión
-  solo como `CASE_PROJECT`. Esa carpeta es una ruta local: el registro la guarda para el servidor del HUD, que nunca
-  la envía al navegador.
+- **Pastilla de proyecto activo:** siempre visible en la cabecera (`◆ CASE · billing-api ▾`). El HUD la inyecta en
+  cada mensaje a TARS, y TARS delega con `--project <slug>` (o `--hub` para briefings globales).
+- **Tablero de solo lectura:** se refresca cada 60 s (cada 10 s con la vista abierta). Las rutas locales nunca llegan
+  al navegador. Solo se usan datos reales cuando `status_command` sale con código `0` y cumple el esquema; si no, se
+  muestran datos ficticios marcados como **EJEMPLO** y se indica a TARS que no delegue en él.
+- **Skills y subagentes:** ilumina cada agente tanto si se lanza con `Agent` o `Skill` (quitando el prefijo `plugin:`)
+  como mediante `match_description` para subagentes genéricos.
 
 ## Seguridad
 
-- El servidor solo escucha en 127.0.0.1 y rechaza peticiones de otros orígenes, así que otras webs no pueden
-  manejar TARS.
-- TARS solo escribe en `orchestrator/`. Cada sistema tiene su propio hook: el asistente personal solo escribe
-  borradores y nunca envía correo, y los agentes de código solo escriben en su proyecto. No hacen push a `main` o
-  `master`, ni push forzado, ni fusionan.
-- Las herramientas no preautorizadas necesitan tu permiso desde el HUD.
-- El HUD nunca llama al modelo por su cuenta. Los paneles se refrescan leyendo ficheros.
+- Solo escucha en `127.0.0.1` y rechaza peticiones desde otros orígenes.
+- TARS solo escribe dentro de `orchestrator/`. Cada sistema aplica su propio hook (solo borradores en correo; solo su
+  workspace, sin force-push ni push a `main`/`master` en código).
+- Las herramientas no preautorizadas requieren tu aprobación desde el HUD.
+- El HUD nunca llama al modelo por su cuenta; los paneles se actualizan leyendo ficheros y procesos locales.
 
-Los hooks son barandillas, no un entorno aislado. Revisa lo que permites en cada `settings.json`, sobre todo si
-apuntas los agentes de código a repositorios reales.
+Los hooks son barandillas, no un sandbox. Revisa cada `settings.json` antes de apuntar los agentes de código a
+repositorios reales.
 
-## Configuración
+## Desarrollo
 
-Todo está en `config.toml`: puerto, modelos (Sonnet por defecto; los subagentes eligen el suyo, y los ligeros usan
-Haiku), carpeta de sistemas, tiempo máximo por encargo, ruta de la CLI de Claude Code e idioma de la voz.
+```bash
+# backend (permite el origen del servidor dev de Vite)
+TARS_HUD_DEV=1 .venv/bin/python server/app.py
+
+# frontend con recarga en caliente en http://127.0.0.1:5173
+cd frontend && npm run dev
+```
 
 ## Créditos
 
-- Componentes de [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass), copiados sin cambios en
-  `frontend/src/components/liquid-glass/`. MIT, © 2026 Bilal Abdullah Gürşen (ver el `LICENSE` de esa carpeta).
-- [UI SDK](https://github.com/vercel-labs/ui) de Vercel Labs, la base sobre la que se construyen esos componentes.
+- Componentes [Liquid Glass UI](https://github.com/bilalgursen/liquid-glass) (`frontend/src/components/liquid-glass/`).
+  MIT, © 2026 Bilal Abdullah Gürşen.
+- [UI SDK](https://github.com/vercel-labs/ui) de Vercel Labs.
 - [React](https://react.dev), [Vite](https://vite.dev) y [Tailwind CSS](https://tailwindcss.com).
 - Iconos [Iconoir](https://iconoir.com) (MIT).
-- Fuentes [Inter](https://rsms.me/inter/) y [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL
-  Open Font License), incluidas mediante Fontsource.
-- Backend con [FastAPI](https://fastapi.tiangolo.com) y [Uvicorn](https://www.uvicorn.org).
-- Hecho con el [Claude Agent SDK](https://docs.claude.com/en/docs/agent-sdk/overview) y Claude Code.
+- Fuentes [Inter](https://rsms.me/inter/) y [Space Grotesk](https://github.com/floriankarsten/space-grotesk) (SIL Open
+  Font License), incluidas con Fontsource.
+- [FastAPI](https://fastapi.tiangolo.com) y [Uvicorn](https://www.uvicorn.org).
+- [Claude Agent SDK](https://docs.claude.com/en/docs/agent-sdk/overview) y Claude Code.
 
-Vídeo de presentación:
+Vídeo de presentación: [Higgsfield](https://higgsfield.ai), [Playwright](https://playwright.dev),
+[FFmpeg](https://ffmpeg.org) y música original generada con código.
 
-- [Higgsfield](https://higgsfield.ai): planos cinematográficos del núcleo generados con IA.
-- [Playwright](https://playwright.dev): grabación de los planos de la interfaz.
-- [FFmpeg](https://ffmpeg.org): montaje, etalonado y transiciones.
-- Música original generada con código.
-
-El diseño es original. "TARS" es solo el nombre del asistente; el proyecto no tiene relación con ninguna película
-ni estudio.
+El diseño es original. «TARS» es solo el nombre del asistente; este proyecto no tiene relación con ninguna película ni
+estudio.
 
 ## Licencia
 
