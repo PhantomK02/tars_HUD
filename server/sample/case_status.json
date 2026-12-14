@@ -1,0 +1,272 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-13T21:30:00+01:00",
+  "vaults": [
+    {
+      "id": "work",
+      "name": "Work"
+    },
+    {
+      "id": "personal",
+      "name": "Personal"
+    }
+  ],
+  "projects": [
+    {
+      "slug": "billing-api",
+      "name": "Billing API",
+      "vault": "work",
+      "prefix": "BIL",
+      "state": "active",
+      "git_provider": "bitbucket",
+      "rules": [
+        {
+          "text": "No push except for PRO deploys",
+          "level": "block"
+        },
+        {
+          "text": "PRs need a second reviewer",
+          "level": "warn"
+        },
+        {
+          "text": "Branches from develop",
+          "level": "info"
+        }
+      ],
+      "current_task": "BIL-013",
+      "tasks": [
+        {
+          "id": "BIL-013",
+          "title": "Retry failed invoice webhooks with backoff",
+          "status": "in_progress",
+          "priority": "high",
+          "agent": "developer",
+          "updated": "2026-12-13",
+          "branch": "feature/BIL-013-webhook-retry",
+          "pr": null
+        },
+        {
+          "id": "BIL-011",
+          "title": "Log the payload of rejected webhooks",
+          "status": "in_progress",
+          "priority": "low",
+          "agent": "developer",
+          "updated": "2026-12-11",
+          "branch": "feature/BIL-011-webhook-log",
+          "pr": null
+        },
+        {
+          "id": "BIL-012",
+          "title": "Export invoices as CSV from the admin page",
+          "status": "review",
+          "priority": "medium",
+          "agent": "code-reviewer",
+          "updated": "2026-12-13",
+          "branch": "feature/BIL-012-csv-export",
+          "pr": {
+            "number": 41,
+            "url": "https://bitbucket.example.com/acme/billing-api/pull-requests/41",
+            "state": "unknown"
+          }
+        },
+        {
+          "id": "BIL-014",
+          "title": "Rate limit the public quotes endpoint",
+          "status": "backlog",
+          "priority": "medium",
+          "agent": "pm",
+          "updated": "2026-12-12",
+          "branch": null,
+          "pr": null
+        },
+        {
+          "id": "BIL-015",
+          "title": "Move tax rules to a config table",
+          "status": "backlog",
+          "priority": "low",
+          "agent": null,
+          "updated": "2026-12-11",
+          "branch": null,
+          "pr": null
+        },
+        {
+          "id": "BIL-010",
+          "title": "Upgrade the payments SDK",
+          "status": "blocked",
+          "priority": "high",
+          "agent": "developer",
+          "updated": "2026-12-10",
+          "branch": "feature/BIL-010-sdk-upgrade",
+          "pr": null
+        },
+        {
+          "id": "BIL-009",
+          "title": "Fix rounding in multi-currency totals",
+          "status": "done",
+          "priority": "high",
+          "agent": "git-manager",
+          "updated": "2026-12-09",
+          "branch": "feature/BIL-009-rounding",
+          "pr": {
+            "number": 38,
+            "url": "https://bitbucket.example.com/acme/billing-api/pull-requests/38",
+            "state": "merged"
+          }
+        },
+        {
+          "id": "BIL-008",
+          "title": "Retry webhooks from a cron job",
+          "status": "superseded",
+          "priority": "medium",
+          "agent": "pm",
+          "updated": "2026-12-08",
+          "branch": null,
+          "pr": null
+        }
+      ],
+      "repos": [
+        {
+          "name": "billing-api",
+          "provider": "bitbucket",
+          "branch": "feature/BIL-013-webhook-retry",
+          "url": "https://bitbucket.example.com/acme/billing-api"
+        }
+      ],
+      "journal": [
+        {
+          "date": "2026-12-12",
+          "summary": "CSV export ready for review; SDK upgrade waits for the vendor's fix."
+        },
+        {
+          "date": "2026-12-11",
+          "summary": "Rounding fix merged and deployed to PRO."
+        }
+      ],
+      "research": [
+        {
+          "title": "Webhook retry strategies",
+          "date": "2026-12-12"
+        }
+      ]
+    },
+    {
+      "slug": "field-app",
+      "name": "Field inspections app",
+      "vault": "work",
+      "prefix": "FLD",
+      "state": "active",
+      "git_provider": "github",
+      "rules": [
+        {
+          "text": "Never push to main",
+          "level": "block"
+        }
+      ],
+      "current_task": null,
+      "tasks": [
+        {
+          "id": "FLD-004",
+          "title": "Offline photo queue",
+          "status": "backlog",
+          "priority": "high",
+          "agent": "pm",
+          "updated": "2026-12-13",
+          "branch": null,
+          "pr": null
+        },
+        {
+          "id": "FLD-003",
+          "title": "Sign-off screen for inspectors",
+          "status": "review",
+          "priority": "medium",
+          "agent": "code-reviewer",
+          "updated": "2026-12-12",
+          "branch": "feat/fld-003-signoff",
+          "pr": {
+            "number": 7,
+            "url": "https://github.com/example/field-app/pull/7",
+            "state": "open"
+          }
+        }
+      ],
+      "repos": [
+        {
+          "name": "field-app",
+          "provider": "github",
+          "branch": "feat/fld-003-signoff",
+          "url": "https://github.com/example/field-app"
+        }
+      ],
+      "journal": [
+        {
+          "date": "2026-12-12",
+          "summary": "Sign-off screen opened for review."
+        }
+      ],
+      "research": []
+    },
+    {
+      "slug": "garden-log",
+      "name": "Garden log",
+      "vault": "personal",
+      "prefix": "GRD",
+      "state": "paused",
+      "git_provider": "github",
+      "rules": [],
+      "current_task": null,
+      "tasks": [
+        {
+          "id": "GRD-002",
+          "title": "Watering reminders",
+          "status": "backlog",
+          "priority": "low",
+          "agent": null,
+          "updated": "2026-11-30",
+          "branch": null,
+          "pr": null
+        },
+        {
+          "id": "GRD-001",
+          "title": "Plant list with photos",
+          "status": "done",
+          "priority": "medium",
+          "agent": "developer",
+          "updated": "2026-11-28",
+          "branch": null,
+          "pr": null
+        }
+      ],
+      "repos": [
+        {
+          "name": "garden-log",
+          "provider": "github",
+          "branch": "main",
+          "url": "https://github.com/example/garden-log"
+        },
+        {
+          "name": "garden-log-site",
+          "provider": "none",
+          "branch": null,
+          "url": null
+        }
+      ],
+      "journal": [],
+      "research": [
+        {
+          "title": "Push notifications without a server",
+          "date": "2026-11-29"
+        }
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "vault": "archive",
+      "message": "Vault folder not found"
+    },
+    {
+      "vault": "work",
+      "message": "FLD-005: invalid status 'pending'"
+    }
+  ]
+}

@@ -1,0 +1,119 @@
+# CASE: a separate open-source project that runs software projects across one or more vaults, each with its own
+# repositories, git provider and rules. Its agents are skills, so the agent ids below are skill names.
+# Provisional: CASE will ship its own system.toml; until then this one describes it.
+name = "CASE"
+description = "Runs software projects kept in vaults: plans tasks, implements them, reviews them and handles git, under each project's own rules (git provider, push policy)."
+icon = "folder"
+order = 3
+
+# CASE lives in its own repository, so its folder is set on each machine in config.local.toml (ignored by git):
+#   [systems.case]
+#   system_dir = "/path/to/CASE"
+# {system_dir} below is that folder (CASE's repository root, where scripts/case.py lives). Tasks do not run there:
+# each one runs in its project's folder (workspace_command). An empty value means "set it in config.local.toml".
+system_dir = ""
+
+# Every CASE delegation names one project: delegate.py case "<task>" --project <slug>. The slug reaches the session
+# only as CASE_PROJECT (claude -p has no --project), which CASE's own hook uses to keep the session inside it.
+requires_project = true
+project_env = "CASE_PROJECT"
+
+# CASE's skills come as the Claude Code plugin "case" (case:developer, /case:pm...). The HUD removes that prefix to
+# match the agent ids below. The project folders already enable the plugin; plugin_dir also loads it with
+# --plugin-dir, in case the user's install fails or is outdated (it is <case>/plugin, not the repository root).
+plugin = "case"
+plugin_dir = "{system_dir}/plugin"
+
+# Read-only status of every project (JSON, no model calls, under half a second). {system_dir} is replaced with
+# the folder above. The HUD uses it only when it exits 0 with a status valid against server/schemas; otherwise it
+# shows the sample below, clearly marked as sample data.
+status_command = ["python", "{system_dir}/scripts/case.py", "status", "--json"]
+status_sample = "../../server/sample/case_status.json"
+status_schema = "../../server/schemas/case_status.schema.json"
+
+# Each task runs in its project's folder, which holds the project's settings, the isolation hook and access to its
+# repositories. This command prints that folder (exit code 2 if the project does not exist). Never shown in the HUD.
+workspace_command = ["python", "{system_dir}/scripts/case.py", "workspace", "--project", "{project}"]
+
+# The hub: CASE's workspace for work that spans every project (daily or weekly briefing, closing the day of all of
+# them). delegate.py case "<order>" --hub runs there, without CASE_PROJECT; it reads every project and writes only
+# its own briefings/. No verification there. The folder is local and never shown in the HUD.
+hub_command = ["python", "{system_dir}/scripts/case.py", "hub"]
+
+# Verification after an order ends with STATUS: DONE, without any model: CASE runs each repository's test_command
+# (only the task's repository with --task; "{task}" and its flag are dropped when the order names no task, see
+# delegate.py --task-id). Exit 0: verified (or "no verification configured" when every repository is SKIP);
+# 1: verification failed; 2 (verify_error_codes): unknown project or task, a configuration error, not a failure.
+# CASE allows 280 s per repository: raise verify_timeout for projects with more than three.
+verify_command = ["python", "{system_dir}/scripts/case.py", "verify", "--project", "{project}", "--task", "{task}"]
+verify_timeout = 900
+verify_error_codes = [2]
+
+# Agents: CASE's final ids (plugin 0.5.0). Most are skills (case:<id>, see `plugin` above). code-reviewer and refuter are
+# subagents launched with the Agent tool (subagent_type general-purpose, for a clean context): the HUD recognises
+# them by their description (match_description), which CASE starts with "<ID> — code review" or
+# "<ID> — refutation round N". While one works it is lit, and the skill before it lights again when it returns.
+
+# Core
+[[agents]]
+id = "pm"
+name = "PM"
+icon = "plan"
+
+[[agents]]
+id = "developer"
+name = "Developer"
+icon = "edit"
+
+[[agents]]
+id = "code-reviewer"
+name = "Code review"
+icon = "review"
+match_description = "— code review"
+
+[[agents]]
+id = "git-manager"
+name = "Git"
+icon = "branch"
+
+[[agents]]
+id = "researcher"
+name = "Research"
+icon = "search"
+
+[[agents]]
+id = "refuter"
+name = "Refuter"
+icon = "scale"
+match_description = "— refutation round"
+
+# Optional modules (ids final since plugin 0.5.0).
+[[agents]]
+id = "diagrams"
+name = "Diagrams"
+icon = "chart"
+
+[[agents]]
+id = "doc-generator"
+name = "Docs"
+icon = "file"
+
+[[agents]]
+id = "doc-ingest"
+name = "Ingest"
+icon = "folder"
+
+[[agents]]
+id = "html-designer"
+name = "HTML"
+icon = "code"
+
+[[agents]]
+id = "reviewer"
+name = "Deliverables"
+icon = "review"
+
+[[agents]]
+id = "briefing"
+name = "Briefing"
+icon = "bell"

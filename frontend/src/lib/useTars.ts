@@ -146,5 +146,6 @@ export function useTars(onError: (message: string) => void) {
     interrupt: () => send({ type: 'interrupt' }),
     reset: () => send({ type: 'reset' }),
     answer: (id: string, allow: boolean) => send({ type: 'permission', id, allow }),
+    setProject: (system: string, project: string) => send({ type: 'set_project', system, project }),
   }
 }

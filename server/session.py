@@ -37,6 +37,8 @@ and read aloud: short sentences, no tables or code blocks unless asked, brief li
 The HUD shows the live flow of delegated work (which system and which agent is busy) and the task list, so for
 --background tasks just say it is running and that you will check it when asked.
 Tools that are not pre-approved are requested from the user through a permission prompt in the HUD.
+Lines that start with [HUD] at the top of a user message are added by the HUD, not typed by the user: they say
+which project is selected in the systems that have projects. Follow them when you delegate.
 
 Systems available right now (from systems/*/system.toml):
 {systems}"""
@@ -87,8 +89,9 @@ class TarsSession:
         return {"busy": self.busy, "session_id": self.session_id, "connected": self.client is not None,
                 "model": self.cfg["model"], "total_cost": round(self.total_cost, 4)}
 
-    async def submit(self, text: str) -> None:
-        await self.queue.put(text)
+    async def submit(self, text: str, context: str = "") -> None:
+        """`context` goes before the text sent to the model; the conversation shows only `text`."""
+        await self.queue.put((text, context))
 
     async def reset(self) -> None:
         await self.queue.put(RESET)
@@ -113,7 +116,7 @@ class TarsSession:
             model=cfg["model"],
             setting_sources=cfg["settings"],
             system_prompt={"type": "preset", "preset": "claude_code",
-                           "append": HUD_CONTEXT.format(systems=self.systems_text() or "(none found)")},
+                           "append": HUD_CONTEXT.format(systems=self.systems_text() or "(none found)") + self._local()},
             permission_mode="default",
             can_use_tool=self._can_use_tool,
             disallowed_tools=["AskUserQuestion"],
@@ -124,6 +127,18 @@ class TarsSession:
             env={"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"},
             stderr=lambda line: log.debug("cli: %s", line.rstrip()),
         )
+
+    def _local(self) -> str:
+        """This machine's own instructions for TARS ([orchestrator] local_instructions in config.local.toml): rules
+        and context that do not belong in the public repository. Read at every (re)connection."""
+        path = self.cfg.get("local_instructions")
+        if not path:
+            return ""
+        try:
+            return "\n\n# Local instructions (this machine)\n\n" + Path(path).read_text(encoding="utf-8")
+        except OSError:
+            log.warning("local_instructions not found: %s", path)
+            return ""
 
     async def _can_use_tool(self, tool: str, data: dict[str, Any], ctx: ToolPermissionContext):
         if not self.has_clients():
@@ -178,11 +193,11 @@ class TarsSession:
                     self.history.clear()
                     await self.broadcast({"type": "reset", **self.status()})
                     continue
-                await self._turn(item)
+                await self._turn(*item)
         finally:
             await self._disconnect()
 
-    async def _turn(self, prompt: str) -> None:
+    async def _turn(self, prompt: str, context: str = "") -> None:
         self.busy = True
         self._remember("user", prompt)
         await self.broadcast({"type": "turn_start", "text": prompt})
@@ -193,7 +208,7 @@ class TarsSession:
         try:
             if self.client is None:
                 await self._connect()
-            await self.client.query(prompt)
+            await self.client.query(f"{context}\n\n{prompt}" if context else prompt)
             async for msg in self.client.receive_response():
                 if isinstance(msg, StreamEvent):
                     ev = msg.event

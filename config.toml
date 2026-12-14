@@ -22,6 +22,12 @@ model = "sonnet"
 # Maximum minutes a delegated task may run.
 timeout_minutes = 30
 
+# Settings of one system on this machine, such as where a system that lives in its own repository is installed.
+# Put them in config.local.toml (ignored by git, merged over this file) so local paths stay out of the repository.
+# CASE (systems/case) needs its folder there before TARS can delegate to it; until then the HUD shows sample data:
+#   [systems.case]
+#   system_dir = "C:/path/to/CASE"
+
 [claude]
 # Claude Code CLI. Empty = the one on PATH ("claude"). Used by delegate.py and by the Agent SDK.
 cli = ""

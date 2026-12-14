@@ -1,12 +1,14 @@
 // Live flow of the work behind a request: TARS → agent systems → their agents.
 // Fed by server events: TARS's own tool calls ('tool') and what the delegated systems do ('flow', read by the
 // server from Claude Code transcripts). The core canvas draws it; nothing here calls the model.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 
 import { tarsEvents } from '@/lib/useTars'
 
 export type Agent = { id: string; name: string; icon: string }
-export type System = { id: string; name: string; description: string; icon: string; agents: Agent[] }
+export type System = { id: string; name: string; description: string; icon: string; agents: Agent[]; projects?: boolean; configured?: boolean; requires_project?: boolean; hub?: boolean }
+/** One thing a delegated system did, kept for the projects view (newest last). */
+export type FlowEvent = { at: number; system: string; session: string; project: string | null; agent: string | null; kind: string; detail: string }
 export type NodeData = { hits: number; last: number; detail: string }
 export type NodeState = 'idle' | 'active' | 'done'
 export type FlowData = { systems: System[]; nodes: Record<string, NodeData>; running: Record<string, boolean> }
@@ -15,7 +17,7 @@ export const ACTIVE_MS = 3500
 export const sysKey = (s: string) => `s:${s}`
 export const agentKey = (s: string, a: string) => `a:${s}:${a}`
 
-const VERB: Record<string, string> = {
+export const VERB: Record<string, string> = {
   task: 'gets the task',
   read: 'reads',
   search: 'searches',
@@ -23,6 +25,8 @@ const VERB: Record<string, string> = {
   command: 'runs',
   web: 'browses',
   agent: 'starts an agent',
+  skill: 'takes over',
+  back: 'takes over again after',
   mcp: 'uses',
   other: 'works',
   done: 'done',
@@ -46,8 +50,21 @@ export const isLive = (f: FlowData) => Object.entries(f.running).some(([k, v]) =
 
 type Last = { at: number; kind: string; text: string; who: string }
 
-export function useFlow(systems: System[]) {
+/** `active`: project picked per system. Work on other projects of that system is left out of the flow. */
+export function useFlow(systems: System[], active: Record<string, string> = {}) {
   const [nodes, setNodes] = useState<Record<string, NodeData>>({})
+  const [events, setEvents] = useState<FlowEvent[]>([])
+  const activeRef = useRef(active)
+  activeRef.current = active
+
+  // Switching project clears that system's lights, which belonged to the previous project.
+  const activeKey = JSON.stringify(active)
+  const firstKey = useRef(activeKey)
+  useEffect(() => {
+    if (activeKey === firstKey.current) return
+    firstKey.current = activeKey
+    setNodes((n) => Object.fromEntries(Object.entries(n).filter(([k]) => !Object.keys(activeRef.current).some((s) => k === sysKey(s) || k.startsWith(`a:${s}:`)))))
+  }, [activeKey])
   const [running, setRunning] = useState<Record<string, boolean>>({})
   const [last, setLast] = useState<Last | null>(null)
 
@@ -65,6 +82,9 @@ export function useFlow(systems: System[]) {
       const at = replay ? Date.parse(ev.t) || 0 : Date.now()
       const sys = byId(ev.system)
       if (!sys) return
+      setEvents((list) => [...list.slice(-149), { at, system: ev.system, session: ev.session, project: ev.project ?? null, agent: ev.agent ?? null, kind: ev.kind, detail: ev.detail ?? '' }])
+      const picked = activeRef.current[ev.system]
+      if (picked && ev.project && ev.project !== picked) return
       const key = `${ev.system}:${ev.session}`
       const agent = sys.agents.find((a) => a.id === ev.agent)
       if (ev.kind === 'done') {
@@ -103,6 +123,7 @@ export function useFlow(systems: System[]) {
           setNodes({})
           setRunning({})
           setLast(null)
+          setEvents([])
           break
         case 'flow':
           onFlow(ev)
@@ -129,5 +150,5 @@ export function useFlow(systems: System[]) {
   const current = last && (live || Date.now() - last.at < ACTIVE_MS) ? last : null
   // One line under the core: "Code agents · Tests · runs · node --test".
   const action = current ? [current.who, VERB[current.kind] ?? current.kind, current.text].filter(Boolean).join(' · ') : ''
-  return { flow, live, action }
+  return { flow, live, action, events }
 }

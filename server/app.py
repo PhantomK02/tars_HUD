@@ -11,6 +11,7 @@ import contextlib
 import json
 import logging
 import os
+import sys
 import tomllib
 from pathlib import Path
 
@@ -21,10 +22,24 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 import systems as sysmod
 from flow import FlowWatcher
+from orders import OrderStates
+from projects import Projects
 from session import TarsSession
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def merge(base: dict, extra: dict) -> dict:
+    """config.toml with config.local.toml on top (tables merged key by key)."""
+    out = dict(base)
+    for k, v in extra.items():
+        out[k] = merge(out[k], v) if isinstance(v, dict) and isinstance(out.get(k), dict) else v
+    return out
+
+
 CFG = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
+if (ROOT / "config.local.toml").exists():  # this machine's settings (local paths), ignored by git
+    CFG = merge(CFG, tomllib.loads((ROOT / "config.local.toml").read_text(encoding="utf-8")))
 HOST = CFG["server"]["host"]
 PORT = int(CFG["server"]["port"])
 if HOST not in ("127.0.0.1", "localhost"):
@@ -43,6 +58,13 @@ if os.environ.get("TARS_HUD_DEV") == "1":
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
 log = logging.getLogger("tars-hud")
 
+# The long-lived Claude token, if .claude-token exists: for this process and the sessions it starts only.
+sys.path.insert(0, str(ROOT / "shared"))
+import claude_token  # noqa: E402
+
+if claude_token.load(ROOT):
+    log.info("Claude token loaded from .claude-token (this server and its sessions only)")
+
 clients: set[WebSocket] = set()
 
 
@@ -55,7 +77,9 @@ async def broadcast(event: dict) -> None:
             clients.discard(ws)
 
 
-SYSTEMS = sysmod.load_systems(SYSTEMS_DIR)
+# Private systems live outside the repository: [systems] extra = ["C:/.../my-systems"] in config.local.toml.
+EXTRA_DIRS = [(ROOT / p).resolve() for p in CFG.get("systems", {}).get("extra", [])]
+SYSTEMS = sysmod.load_systems([SYSTEMS_DIR, *EXTRA_DIRS], CFG.get("systems", {}))
 log.info("systems: %s", ", ".join(s["id"] for s in SYSTEMS) or "none")
 
 session = TarsSession(
@@ -65,6 +89,8 @@ session = TarsSession(
         "settings": CFG["orchestrator"].get("settings", ["user", "project", "local"]),
         "cli": CFG.get("claude", {}).get("cli", ""),
         "permission_timeout": int(CFG["orchestrator"].get("permission_timeout", 300)),
+        "local_instructions": str((ROOT / CFG["orchestrator"]["local_instructions"]).resolve())
+        if CFG["orchestrator"].get("local_instructions") else "",
     },
     state_file=ROOT / "data" / "session.json",
     broadcast=broadcast,
@@ -72,7 +98,9 @@ session = TarsSession(
     systems_text=lambda: sysmod.describe(SYSTEMS),
 )
 
-flow = FlowWatcher(SYSTEMS, broadcast=broadcast, has_clients=lambda: bool(clients))
+flow = FlowWatcher(SYSTEMS, broadcast=broadcast, has_clients=lambda: bool(clients), registry=REGISTRY)
+projects = Projects(SYSTEMS, state_file=ROOT / "data" / "active_project.json")
+orders = OrderStates(SYSTEMS, REGISTRY)
 
 
 @contextlib.asynccontextmanager
@@ -118,8 +146,17 @@ async def get_systems():
 
 @app.get("/api/tasks")
 async def get_tasks():
-    items = await asyncio.to_thread(sysmod.recent_tasks, REGISTRY)
-    return JSONResponse(items, headers={"Cache-Control": "no-store"})
+    """Recent tasks with their live state (process, last activity, open tool, outcome, verification). Read-only."""
+    def load() -> list[dict]:
+        return [sysmod.public_task(t) for t in orders.annotate(sysmod.recent_tasks(REGISTRY))]
+
+    return JSONResponse(await asyncio.to_thread(load), headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/projects")
+async def get_projects():
+    """Projects of the systems with a status command (read-only; cached a few seconds on the server)."""
+    return JSONResponse(await projects.status(), headers={"Cache-Control": "no-store"})
 
 
 @app.websocket("/ws")
@@ -129,7 +166,8 @@ async def ws_endpoint(ws: WebSocket):
         return
     await ws.accept()
     clients.add(ws)
-    await ws.send_text(json.dumps({"type": "hello", **session.status(), "history": session.history}, ensure_ascii=False))
+    await ws.send_text(json.dumps({"type": "hello", **session.status(), "history": session.history,
+                                   "active_projects": projects.active}, ensure_ascii=False))
     await ws.send_text(json.dumps({"type": "flow_recent", "items": flow.recent}, ensure_ascii=False))
     try:
         while True:
@@ -145,7 +183,19 @@ async def ws_endpoint(ws: WebSocket):
                 if session.busy:
                     await ws.send_text(json.dumps({"type": "error", "message": "TARS is answering; wait or press Stop."}))
                     continue
-                await session.submit(text)
+                if projects.systems and not projects.cache:
+                    await projects.status()  # the context lists the known projects
+                await session.submit(text, projects.context())
+            elif kind == "set_project":
+                sid, slug = str(msg.get("system", "")), str(msg.get("project", "")).strip()
+                if session.busy:
+                    err = "TARS is answering; change the project when it finishes."
+                else:
+                    err = projects.set_active(sid, slug)
+                if err:
+                    await ws.send_text(json.dumps({"type": "error", "message": err}))
+                else:
+                    await broadcast({"type": "active_project", "system": sid, "project": slug})
             elif kind == "permission":
                 session.answer_permission(str(msg.get("id")), bool(msg.get("allow")))
             elif kind == "interrupt":
