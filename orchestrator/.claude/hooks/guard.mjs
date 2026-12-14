@@ -58,7 +58,11 @@ const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const blocked = [[/\b(send-mailmessage|sendmail|smtp)\b/, 'TARS does not send mail']]
 if (needProject.length)
   blocked.push([
-    new RegExp(`delegate\\.py["']?\\s+["']?(${needProject.map(esc).join('|')})["']?\\s(?![^|;&]*(--project[\\s=]|--hub\\b))`),
+    // Looks for the flag up to the end of this command (| ; &), skipping quoted text: the order itself may contain them.
+    new RegExp(
+      `delegate\\.py["']?\\s+["']?(${needProject.map(esc).join('|')})["']?\\s` +
+        `(?!(?:"[^"]*"|'[^']*'|[^|;&"'])*?(--project[\\s=]|--hub\\b))`,
+    ),
     `delegating to ${needProject.join(', ')} needs --project <slug> (the active project unless the user named another), or --hub for work across projects`,
   ])
 
