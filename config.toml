@@ -12,6 +12,9 @@ model = "sonnet"
 settings = ["user", "project", "local"]
 # Seconds the HUD waits for you to allow or deny a tool that is not pre-approved.
 permission_timeout = 300
+# When an order TARS started in the background ends, TARS reports its result on its own (one turn per ended
+# order, only while the HUD is open). false: it only reports when you ask.
+report_finished = true
 
 [systems]
 # Folder with one sub-folder per agent system. Each one has a system.toml (see README) and its own Claude Code

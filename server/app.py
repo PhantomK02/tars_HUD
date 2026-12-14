@@ -24,6 +24,7 @@ import systems as sysmod
 from flow import FlowWatcher
 from orders import OrderStates
 from projects import Projects
+from reports import FinishedReports, notice, prompt
 from session import TarsSession
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -101,12 +102,32 @@ session = TarsSession(
 flow = FlowWatcher(SYSTEMS, broadcast=broadcast, has_clients=lambda: bool(clients), registry=REGISTRY)
 projects = Projects(SYSTEMS, state_file=ROOT / "data" / "active_project.json")
 orders = OrderStates(SYSTEMS, REGISTRY)
+reports = FinishedReports(REGISTRY)
+REPORT_FINISHED = bool(CFG["orchestrator"].get("report_finished", True))
+
+
+async def report_finished() -> None:
+    """When background orders end, TARS gets one turn to report their result (reads files; the model is only
+    called then, once per batch of ended orders). Held while nobody has the HUD open, so the answer is heard."""
+    held: list[dict] = []
+    while True:
+        try:
+            tasks = await asyncio.to_thread(lambda: orders.annotate(sysmod.recent_tasks(REGISTRY, 40)))
+            held += reports.due(tasks)
+            if held and clients:
+                await session.submit(notice(held), prompt(held, reports.full_result), kind="report")
+                held = []
+        except Exception:
+            log.exception("finished-order check failed")
+        await asyncio.sleep(10)
 
 
 @contextlib.asynccontextmanager
 async def lifespan(_app: FastAPI):
     tasks = [asyncio.create_task(session.run(), name="tars-session"),
              asyncio.create_task(flow.run(), name="flow-watcher")]
+    if REPORT_FINISHED:
+        tasks.append(asyncio.create_task(report_finished(), name="finished-orders"))
     yield
     for task in tasks:
         task.cancel()

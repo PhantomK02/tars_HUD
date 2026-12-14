@@ -2,7 +2,8 @@
 
 The SDK client lives inside a single worker task (connect, query and disconnect all happen there, as the SDK
 requires). The web layer only puts prompts on a queue and receives events through `broadcast`.
-Nothing here calls the model on its own: a turn only starts when the user sends a message.
+Nothing here calls the model on its own: a turn starts when the user sends a message, or once when background
+orders the user asked for end, so TARS reports their result (app.py, [orchestrator] report_finished).
 """
 
 from __future__ import annotations
@@ -35,7 +36,8 @@ HUD_CONTEXT = """\
 Channel: the user is talking to you from TARS HUD, a local interface with voice. Your replies are shown on screen
 and read aloud: short sentences, no tables or code blocks unless asked, brief lists at most.
 The HUD shows the live flow of delegated work (which system and which agent is busy) and the task list, so for
---background tasks just say it is running and that you will check it when asked.
+--background tasks just say it is running: when it ends, the HUD sends you its result in a [HUD] message and
+you report it to the user then, without being asked.
 Tools that are not pre-approved are requested from the user through a permission prompt in the HUD.
 Lines that start with [HUD] at the top of a user message are added by the HUD, not typed by the user: they say
 which project is selected in the systems that have projects. Follow them when you delegate.
@@ -89,9 +91,10 @@ class TarsSession:
         return {"busy": self.busy, "session_id": self.session_id, "connected": self.client is not None,
                 "model": self.cfg["model"], "total_cost": round(self.total_cost, 4)}
 
-    async def submit(self, text: str, context: str = "") -> None:
-        """`context` goes before the text sent to the model; the conversation shows only `text`."""
-        await self.queue.put((text, context))
+    async def submit(self, text: str, context: str = "", kind: str = "user") -> None:
+        """`context` goes before the text sent to the model; the conversation shows only `text`.
+        kind "report": not typed by the user (a background order ended); shown as a notice, not as their message."""
+        await self.queue.put((text, context, kind))
 
     async def reset(self) -> None:
         await self.queue.put(RESET)
@@ -197,10 +200,10 @@ class TarsSession:
         finally:
             await self._disconnect()
 
-    async def _turn(self, prompt: str, context: str = "") -> None:
+    async def _turn(self, prompt: str, context: str = "", kind: str = "user") -> None:
         self.busy = True
-        self._remember("user", prompt)
-        await self.broadcast({"type": "turn_start", "text": prompt})
+        self._remember("hud" if kind == "report" else "user", prompt)
+        await self.broadcast({"type": "turn_start", "text": prompt, "kind": kind})
         reply: list[str] = []
         streamed = 0
         resumed = self.client is None and self.session_id is not None
