@@ -46,34 +46,34 @@ body {
   overflow: hidden;
 }
 
-/* Abyssal Glass backdrop: volumetric DOM gradients (which liquid-glass refracts cleanly) with no harsh grid. */
+/* Abyssal Glass vignette + fallback over the WebGL ShaderGradient (also sampled by liquid-glass DOM refraction). */
 .hud-backdrop {
-  position: fixed; inset: 0; z-index: -2; pointer-events: none;
+  position: fixed; inset: 0; z-index: -10; pointer-events: none;
   background:
-    radial-gradient(54rem 38rem at 60% 38%, rgba(36, 178, 174, 0.17), transparent 68%),
-    radial-gradient(48rem 36rem at 16% 84%, rgba(20, 88, 146, 0.22), transparent 70%),
-    radial-gradient(36rem 28rem at 14% 12%, rgba(72, 229, 212, 0.09), transparent 68%),
-    radial-gradient(30rem 22rem at 92% 92%, rgba(245, 177, 76, 0.07), transparent 70%),
-    radial-gradient(ellipse 95% 85% at 50% 45%, transparent 45%, rgba(1, 4, 8, 0.72) 100%),
-    var(--color-hud-bg);
+    radial-gradient(50rem 36rem at 58% 40%, rgba(36, 178, 174, 0.08), transparent 68%),
+    radial-gradient(46rem 34rem at 15% 86%, rgba(16, 72, 128, 0.14), transparent 72%),
+    radial-gradient(ellipse 92% 84% at 50% 45%, transparent 38%, rgba(2, 6, 12, 0.78) 100%);
 }
 
 /* Subtle optical film texture for atmospheric depth */
 .hud-grain {
-  position: fixed; inset: 0; z-index: -1; pointer-events: none;
-  opacity: 0.032;
+  position: fixed; inset: 0; z-index: -5; pointer-events: none;
+  opacity: 0.028;
   background-image: radial-gradient(rgba(225, 252, 250, 0.85) 0.5px, transparent 0.5px);
   background-size: 3px 3px;
 }
 
-/* Abyssal Glass surfaces: frosted depth + specular top rim */
+/* Abyssal Glass surfaces: frosted depth + ShaderGradient-tinted sheen + specular top rim */
 .hud-glass {
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.068) 0%, rgba(8, 18, 28, 0.46) 100%);
-  backdrop-filter: blur(22px) saturate(135%);
-  -webkit-backdrop-filter: blur(22px) saturate(135%);
+  background:
+    radial-gradient(120% 90% at 0% 0%, rgba(72, 229, 212, 0.085), transparent 55%),
+    radial-gradient(110% 90% at 100% 100%, rgba(20, 108, 165, 0.095), transparent 60%),
+    linear-gradient(165deg, rgba(255, 255, 255, 0.065) 0%, rgba(6, 15, 24, 0.44) 100%);
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
   border: 1px solid var(--color-hud-line);
   box-shadow:
-    inset 0 1px 0 rgba(215, 255, 252, 0.19),
+    inset 0 1px 0 rgba(215, 255, 252, 0.21),
     0 14px 36px rgba(0, 0, 0, 0.36);
 }
 .hud-glass-pill {
