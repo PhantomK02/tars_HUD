@@ -4,6 +4,7 @@
 import { NavArrowDown, Search, WarningTriangle, Xmark } from 'iconoir-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 
+import { ProjectHealthRing3D } from '@/components/Scene3D'
 import { StateDetail, type Task } from '@/components/Systems'
 import { agentKey, nodeState, VERB, type FlowData, type FlowEvent, type System } from '@/lib/useFlow'
 import {
@@ -445,6 +446,11 @@ export function ProjectView({
         <h2 className="font-display text-lead font-semibold tracking-[0.2em] text-hud-fg">{system.name}</h2>
         {p && (
           <span className="flex min-w-0 items-center gap-2 text-small text-hud-dim">
+            <ProjectHealthRing3D
+              tasks={p.tasks}
+              judgeTone={orders[0]?.state.tone ?? 'teal'}
+              title={`Salud del proyecto: ${p.tasks.filter((t) => t.status === 'in_progress').length} en curso · ${p.tasks.filter((t) => t.status === 'review').length} revisión · ${p.tasks.filter((t) => t.status === 'blocked').length} bloqueadas · ${p.tasks.filter((t) => t.status === 'done').length} hechas`}
+            />
             <span className="truncate font-medium text-hud-fg">{p.name}</span>
             {p.prefix && <Chip>{p.prefix}</Chip>}
             {vault && <Chip>{vault}</Chip>}
