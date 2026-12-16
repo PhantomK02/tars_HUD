@@ -14,8 +14,15 @@ RESULT_MAX = 12000  # characters of each result put in the prompt; longer ones a
 ENDED = {"crashed"}  # live states (orders.py) that end an order whose record still says "running"
 
 
+def _state_key(task: dict) -> str:
+    st = task.get("state")
+    if isinstance(st, dict):
+        return str(st.get("key") or "")
+    return str(st or "")
+
+
 def ended(task: dict) -> bool:
-    return task.get("status") in ("done", "failed") or task.get("state") in ENDED
+    return task.get("status") in ("done", "failed") or _state_key(task) in ENDED
 
 
 class FinishedReports:
@@ -47,7 +54,7 @@ class FinishedReports:
 
 def outcome(t: dict) -> str:
     """Same wording as delegate.py's summary(): outcome, reason, verification."""
-    if t.get("state") == "crashed" and t.get("status") == "running":
+    if _state_key(t) == "crashed" and t.get("status") == "running":
         return "crashed: its process ended without writing a result"
     line = t.get("outcome") or t.get("status") or "ended"
     if t.get("reason"):
@@ -65,7 +72,7 @@ def where(t: dict) -> str:
 
 def notice(tasks: list[dict]) -> str:
     """What the conversation shows (and keeps in its history) instead of a user message."""
-    return "; ".join(f"Order {t['id']} ({where(t)}) ended: {t.get('outcome') or t.get('state') or t.get('status')}"
+    return "; ".join(f"Order {t['id']} ({where(t)}) ended: {t.get('outcome') or _state_key(t) or t.get('status')}"
                      for t in tasks)
 
 

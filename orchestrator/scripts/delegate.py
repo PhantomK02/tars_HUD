@@ -27,6 +27,7 @@ After DONE, the system's verify_command (system.toml) runs without any model: `v
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import os
 import re
@@ -34,6 +35,8 @@ import shutil
 import subprocess
 import sys
 import tomllib
+import urllib.error
+import urllib.request
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -92,8 +95,10 @@ def systems(cfg: dict) -> dict[str, dict]:
             print(f"warning: skipping {f}: {exc}", file=sys.stderr)
             continue
         local = cfg.get("systems", {}).get(f.parent.name)
-        if isinstance(local, dict) and local.get("plugin_dir"):
-            meta["plugin_dir"] = local["plugin_dir"]  # this machine's override
+        if isinstance(local, dict):
+            for k in ("plugin_dir", "model", "max_turns"):
+                if local.get(k) is not None:
+                    meta[k] = local[k]  # this machine's override
         out[f.parent.name] = {**meta, "id": f.parent.name, "path": str(f.parent),
                               "workdir": workdir(f.parent, meta, local if isinstance(local, dict) else {})}
     return dict(sorted(out.items(), key=lambda kv: (kv[1].get("order", 100), kv[0])))
@@ -436,6 +441,142 @@ def run_verify(system: dict, task: dict) -> dict | None:
         return {"ok": False, "result": "error", "code": None, "output": f"Could not run the verification: {exc}"}
 
 
+def _summarize_tool_input(data: dict) -> str:
+    for key in ("command", "file_path", "path", "pattern", "url", "description", "prompt"):
+        if data.get(key):
+            return f"{key}: {str(data[key])[:300]}"
+    try:
+        return json.dumps(data, ensure_ascii=False)[:300]
+    except Exception:
+        return ""
+
+
+def _hud_url(cfg: dict) -> str:
+    sv = cfg.get("server", {})
+    return f"http://{sv.get('host', '127.0.0.1')}:{int(sv.get('port', 8770))}"
+
+
+def _hud_reachable(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(f"{url}/api/config", timeout=0.5) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def _ask_hud_permission(url: str, who: str, tool: str, detail: str, timeout: int) -> tuple[bool, str]:
+    payload = json.dumps({"who": who, "tool": tool, "detail": detail}).encode("utf-8")
+    req = urllib.request.Request(f"{url}/api/delegate-permission", data=payload,
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout + 15) as r:
+            res = json.loads(r.read().decode("utf-8", "replace"))
+            return bool(res.get("allow")), str(res.get("reason") or "")
+    except Exception as exc:
+        return False, f"HUD permission relay failed: {exc}"
+
+
+def _run_via_hud_sdk(cfg: dict, system: dict, task: dict, env: dict, model: str, max_turns: int | None,
+                     timeout_min: int, hud_url: str) -> tuple[int, str, str, bool]:
+    """Run a delegated order through ClaudeSDKClient so unapproved tools (e.g. pytest/make in WSL or read-only aws)
+    pop up as live Allow/Deny prompts in TARS HUD instead of silently failing in `claude -p`."""
+    from claude_agent_sdk import (  # noqa: PLC0415
+        ClaudeAgentOptions,
+        ClaudeSDKClient,
+        PermissionResultAllow,
+        PermissionResultDeny,
+        ResultMessage,
+    )
+
+    who = system.get("name", system["id"])
+    if task.get("project"):
+        who = f"{who} · {task['project']}"
+    elif task.get("hub"):
+        who = f"{who} · hub"
+    perm_timeout = int(cfg.get("orchestrator", {}).get("permission_timeout", 300))
+    stderr_lines: list[str] = []
+
+    async def can_use_tool(tool: str, data: dict, _ctx):
+        detail = _summarize_tool_input(data)
+        allow, reason = await asyncio.to_thread(_ask_hud_permission, hud_url, who, tool, detail, perm_timeout)
+        if allow:
+            return PermissionResultAllow()
+        return PermissionResultDeny(message=reason or "The user denied it in TARS HUD.")
+
+    sdk_env = {"MSYS_NO_PATHCONV": "1", "MSYS2_ARG_CONV_EXCL": "*"}
+    if system.get("project_env") and task.get("project"):
+        sdk_env[system["project_env"]] = task["project"]
+    if os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        sdk_env["CLAUDE_CODE_OAUTH_TOKEN"] = os.environ["CLAUDE_CODE_OAUTH_TOKEN"]
+
+    opts_kw: dict = {
+        "cwd": task.get("cwd") or system["workdir"],
+        "model": str(model),
+        "session_id": task["session_id"],
+        "permission_mode": "acceptEdits",
+        "setting_sources": ["user", "project", "local"],
+        "can_use_tool": can_use_tool,
+        "disallowed_tools": ["AskUserQuestion"],
+        "env": sdk_env,
+        "cli_path": cfg.get("claude", {}).get("cli") or None,
+        "stderr": lambda line: stderr_lines.append(line),
+    }
+    if isinstance(max_turns, int) and max_turns > 0:
+        opts_kw["max_turns"] = max_turns
+    if system.get("status_prompt"):
+        opts_kw["system_prompt"] = {"type": "preset", "preset": "claude_code", "append": STATUS_PROMPT}
+    if plugin := plugin_dir(system):
+        opts_kw["plugins"] = [{"type": "local", "path": plugin}]
+
+    async def _exec() -> tuple[int, str]:
+        result_payload: dict | None = None
+        client = ClaudeSDKClient(ClaudeAgentOptions(**opts_kw))
+        await client.connect()
+        try:
+            await client.query(task["task"])
+            async for msg in client.receive_response():
+                if isinstance(msg, ResultMessage):
+                    result_payload = {
+                        "is_error": bool(msg.is_error),
+                        "subtype": msg.subtype or ("error" if msg.is_error else "success"),
+                        "result": msg.result or "",
+                    }
+        finally:
+            await client.disconnect()
+        if result_payload is None:
+            return 1, ""
+        return (1 if result_payload["is_error"] else 0), json.dumps(result_payload, ensure_ascii=False)
+
+    timed_out = False
+    try:
+        code, stdout = asyncio.run(asyncio.wait_for(_exec(), timeout=60 * timeout_min))
+    except asyncio.TimeoutError:
+        code, stdout, timed_out = -1, "", True
+    return code, stdout, "".join(stderr_lines), timed_out
+
+
+def _venv_python() -> str:
+    """Prefer tars_HUD's .venv Python (which has claude_agent_sdk for live HUD permission prompts)."""
+    cand = ROOT / ".venv" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+    return str(cand) if cand.is_file() else sys.executable
+
+
+def _ensure_sdk() -> bool:
+    try:
+        import claude_agent_sdk  # noqa: F401, PLC0415
+        return True
+    except ImportError:
+        site = ROOT / ".venv" / ("Lib/site-packages" if os.name == "nt" else "")
+        if site.is_dir() and str(site) not in sys.path:
+            sys.path.insert(0, str(site))
+            try:
+                import claude_agent_sdk  # noqa: F401, PLC0415
+                return True
+            except ImportError:
+                return False
+        return False
+
+
 def execute(cfg: dict, system: dict, task: dict) -> dict:
     """Run the task in its folder and complete its record: pid while it runs, then outcome, reason and verify."""
     sc = cfg.get("systems", {})
@@ -443,8 +584,12 @@ def execute(cfg: dict, system: dict, task: dict) -> dict:
     # allow are denied, since nobody is there to approve them.
     task.setdefault("session_id", str(uuid.uuid4()))  # records written before session ids existed
     # --session-id lets the HUD match the transcript to this task (and so to its project).
-    cmd = [claude_cli(cfg), "-p", task["task"], "--model", sc.get("model", "sonnet"), "--permission-mode", "acceptEdits",
+    model = system.get("model") or sc.get("model", "sonnet")
+    max_turns = system.get("max_turns") if system.get("max_turns") is not None else sc.get("max_turns")
+    cmd = [claude_cli(cfg), "-p", task["task"], "--model", str(model), "--permission-mode", "acceptEdits",
            "--output-format", "json", "--session-id", task["session_id"]]
+    if isinstance(max_turns, int) and max_turns > 0:
+        cmd += ["--max-turns", str(max_turns)]
     if system.get("status_prompt"):
         # For systems whose own instructions do not ask for it (and that TARS must not edit): ask in the prompt.
         cmd += ["--append-system-prompt", STATUS_PROMPT]
@@ -460,20 +605,37 @@ def execute(cfg: dict, system: dict, task: dict) -> dict:
     # timeout: runner_pid is this script, pid is claude.
     task.update(runner_pid=os.getpid(), runner_started=procs.start_time(os.getpid()))
     spawn = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
+    hud_url = _hud_url(cfg) if isinstance(cfg.get("server"), dict) else ""
+    use_sdk = (
+        bool(hud_url)
+        and isinstance(subprocess.Popen, type)
+        and os.environ.get("TARS_HUD_NO_RELAY") != "1"
+        and not claude_cli(cfg).lower().endswith(".py")
+        and _hud_reachable(hud_url)
+    )
+    if use_sdk and not _ensure_sdk():
+        use_sdk = False
     try:
-        proc = subprocess.Popen(cmd, cwd=task.get("cwd") or system["workdir"], stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env, text=True, encoding="utf-8",
-                                errors="replace", **spawn)
-        task.update(pid=proc.pid, pid_started=procs.start_time(proc.pid))
-        save(task)
-        timed_out = False
-        try:
-            stdout, stderr = proc.communicate(timeout=60 * timeout_min)
-        except subprocess.TimeoutExpired:
-            procs.kill_tree(proc)
-            stdout, stderr = proc.communicate()
-            timed_out = True
-        code = -1 if timed_out else proc.returncode
+        if use_sdk:
+            task.update(pid=os.getpid(), pid_started=procs.start_time(os.getpid()))
+            save(task)
+            code, stdout, stderr, timed_out = _run_via_hud_sdk(
+                cfg, system, task, env, str(model), max_turns, timeout_min, hud_url
+            )
+        else:
+            proc = subprocess.Popen(cmd, cwd=task.get("cwd") or system["workdir"], stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, env=env, text=True, encoding="utf-8",
+                                    errors="replace", **spawn)
+            task.update(pid=proc.pid, pid_started=procs.start_time(proc.pid))
+            save(task)
+            timed_out = False
+            try:
+                stdout, stderr = proc.communicate(timeout=60 * timeout_min)
+            except subprocess.TimeoutExpired:
+                procs.kill_tree(proc)
+                stdout, stderr = proc.communicate()
+                timed_out = True
+            code = -1 if timed_out else proc.returncode
         res = signin(untrusted(classify_result(code, stdout or "", stderr or "", timed_out, timeout_min), stderr or "",
                                task.get("project")), stderr or "")
         result = res["result"]
@@ -515,7 +677,7 @@ def start_background(task: dict) -> None:
     flags = 0
     if os.name == "nt":
         flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-    args = [sys.executable, str(Path(__file__).resolve()), "--run", task["id"]]
+    args = [_venv_python(), str(Path(__file__).resolve()), "--run", task["id"]]
     common = dict(cwd=str(ORCHESTRATOR), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     if os.name == "nt":
         try:
@@ -586,7 +748,11 @@ def main() -> None:
         print(f"Started in the background on '{a.system}' (task {task['id']}). The HUD shows its progress; "
               f"check it later with: python scripts/delegate.py --status {task['id']}")
         return
-    done = execute(cfg, system, task)
+    if Path(_venv_python()).resolve() != Path(sys.executable).resolve():
+        subprocess.run([_venv_python(), str(Path(__file__).resolve()), "--run", task["id"]], cwd=str(ORCHESTRATOR))
+        done = load(task["id"]) or task
+    else:
+        done = execute(cfg, system, task)
     print(done["result"][-6000:])
     if (v := done.get("verify")) and not v.get("ok"):
         print(f"\n[verification output]\n{v.get('output', '')[-1500:]}")
