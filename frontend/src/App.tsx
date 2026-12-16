@@ -16,12 +16,14 @@ import { GlassSelect } from '@/components/liquid-glass/glass-select'
 import { GlassToaster, toast } from '@/components/liquid-glass/glass-toast'
 import { CommandPalette, PROMPTS, Suggestions, type Command } from '@/components/Extras'
 import { ProjectPicker, ProjectPill, ProjectView } from '@/components/Projects'
+import { CoreScene3D } from '@/components/Scene3D'
+import { AbyssalShaderBackdrop, ChromeCoreOverlay } from '@/components/Shaders'
 import { ALERT_TONES, Hub, inActiveProject, useSystems, useTasks } from '@/components/Systems'
 import { startCore, type Core, type CoreHit, type CoreState } from '@/lib/core'
 import { md } from '@/lib/md'
 import { useFlow } from '@/lib/useFlow'
 import { HUB_ORDERS, openTasks, useProjects } from '@/lib/useProjects'
-import { useTars, type Msg } from '@/lib/useTars'
+import { useTars, type Msg, type Questionnaire } from '@/lib/useTars'
 import { voice } from '@/lib/voice'
 
 // Icons: Iconoir (one line set for the whole HUD). The glass sizes them.
@@ -41,18 +43,159 @@ const Pill = ({ children }: { children: React.ReactNode }) => (
   <span className="rounded-full border border-hud-line px-2.5 py-0.5 text-meta whitespace-nowrap text-hud-dim">{children}</span>
 )
 
-const Message = memo(function Message({ m, answer }: { m: Msg; answer: (id: string, allow: boolean) => void }) {
+function QuestionnaireCard({
+  q,
+  onSubmit,
+}: {
+  q: Questionnaire
+  onSubmit: (id: string, answers: Record<string, string> | null) => void
+}) {
+  const [selected, setSelected] = useState<Record<number, string[]>>({})
+  const [custom, setCustom] = useState<Record<number, string>>({})
+
+  if (q.state !== 'pending') {
+    return (
+      <div className="hud-glass self-stretch rounded-2xl p-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <span className="hud-label text-hud-teal">Cuestionario de decisión</span>
+          <Pill>{q.state === 'answered' ? 'Respondido' : 'Cancelado'}</Pill>
+        </div>
+        {q.state === 'answered' && q.answers && (
+          <dl className="flex flex-col gap-1.5 text-small">
+            {Object.entries(q.answers).map(([question, ans]) => (
+              <div key={question} className="rounded-xl bg-white/[0.03] px-3 py-2">
+                <dt className="text-meta text-hud-dim">{question}</dt>
+                <dd className="font-medium text-hud-fg">{ans}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
+      </div>
+    )
+  }
+
+  const toggle = (idx: number, label: string, multi?: boolean) => {
+    setSelected((prev) => {
+      const cur = prev[idx] ?? []
+      if (multi) {
+        return { ...prev, [idx]: cur.includes(label) ? cur.filter((x) => x !== label) : [...cur, label] }
+      }
+      return { ...prev, [idx]: [label] }
+    })
+    if (!multi) setCustom((prev) => ({ ...prev, [idx]: '' }))
+  }
+
+  const buildAnswers = (): Record<string, string> => {
+    const out: Record<string, string> = {}
+    q.questions.forEach((item, idx) => {
+      const picks = selected[idx] ?? []
+      const text = (custom[idx] ?? '').trim()
+      const parts = item.multiSelect ? [...picks, ...(text ? [text] : [])] : text ? [text] : picks
+      if (parts.length > 0) out[item.question] = parts.join(', ')
+    })
+    return out
+  }
+
+  const answers = buildAnswers()
+  const answeredCount = Object.keys(answers).length
+  const total = q.questions.length
+
+  return (
+    <div className="hud-glass self-stretch rounded-2xl !border-hud-teal/40 p-4">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <span className="hud-label text-hud-teal">TARS · Cuestionario de decisión</span>
+        <span className="text-meta text-hud-dim">
+          {answeredCount} / {total} {total === 1 ? 'respondida' : 'respondidas'}
+        </span>
+      </div>
+      <div className="flex flex-col gap-4">
+        {q.questions.map((item, idx) => {
+          const picks = selected[idx] ?? []
+          const customVal = custom[idx] ?? ''
+          return (
+            <div key={idx} className="flex flex-col gap-2 rounded-xl border border-white/[0.07] bg-black/25 p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-mono text-meta text-hud-teal">{idx + 1}.</span>
+                {item.header && (
+                  <span className="rounded-full border border-hud-teal/30 bg-hud-teal/10 px-2 py-0.5 text-label text-hud-teal">
+                    {item.header}
+                  </span>
+                )}
+                <span className="text-small font-medium text-hud-fg">{item.question}</span>
+              </div>
+              {item.options && item.options.length > 0 && (
+                <div className="grid gap-1.5 sm:grid-cols-2">
+                  {item.options.map((opt) => {
+                    const active = picks.includes(opt.label) && (item.multiSelect || !customVal.trim())
+                    return (
+                      <button
+                        key={opt.label}
+                        type="button"
+                        onClick={() => toggle(idx, opt.label, item.multiSelect)}
+                        className={`flex flex-col gap-0.5 rounded-xl border px-3 py-2 text-left transition-colors ${
+                          active
+                            ? 'border-hud-teal/70 bg-hud-teal/18 text-hud-fg shadow-[inset_0_1px_0_rgba(215,255,252,0.22)]'
+                            : 'border-white/[0.09] bg-white/[0.03] text-hud-dim hover:border-hud-teal/35 hover:text-hud-fg'
+                        }`}
+                      >
+                        <span className="text-small font-medium text-hud-fg">{opt.label}</span>
+                        {opt.description && <span className="text-meta text-hud-dim">{opt.description}</span>}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+              <input
+                type="text"
+                value={customVal}
+                onChange={(e) => {
+                  const v = e.target.value
+                  setCustom((prev) => ({ ...prev, [idx]: v }))
+                  if (!item.multiSelect && v.trim()) setSelected((prev) => ({ ...prev, [idx]: [] }))
+                }}
+                placeholder="O escribe tu propia respuesta…"
+                className="h-9 rounded-xl border border-hud-line bg-black/35 px-3 text-small text-hud-fg outline-none placeholder:text-hud-faint focus:border-hud-teal/55"
+              />
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-3.5 flex items-center gap-2">
+        <GlassButton
+          material="tinted"
+          className="bg-teal-600 text-white"
+          disabled={answeredCount === 0}
+          onClick={() => onSubmit(q.id, answers)}
+        >
+          Enviar respuestas ({answeredCount}/{total})
+        </GlassButton>
+        <GlassButton onClick={() => onSubmit(q.id, null)}>Cancelar</GlassButton>
+      </div>
+    </div>
+  )
+}
+
+const Message = memo(function Message({
+  m,
+  answer,
+  answerQuestionnaire,
+}: {
+  m: Msg
+  answer: (id: string, allow: boolean) => void
+  answerQuestionnaire: (id: string, answers: Record<string, string> | null) => void
+}) {
   if (m.role === 'user')
     return (
       <div className="max-w-[80%] self-end rounded-2xl rounded-br-md border border-hud-teal/35 bg-hud-teal/12 px-4 py-2.5 text-body whitespace-pre-wrap shadow-[inset_0_1px_0_rgba(215,255,252,0.16)] backdrop-blur-md [overflow-wrap:anywhere]">{m.text}</div>
     )
   if (m.role === 'notice')
     return <div className={`hud-glass-pill self-center rounded-full px-3.5 py-1 text-meta ${m.err ? 'text-hud-danger' : 'text-hud-dim'}`}>{m.text}</div>
+  if (m.role === 'questionnaire') return <QuestionnaireCard q={m.q} onSubmit={answerQuestionnaire} />
   if (m.role === 'perm') {
     const p = m.perm
     return (
       <div className="hud-glass self-stretch rounded-2xl !border-hud-amber/35 !bg-amber-400/10 p-4">
-        <div className="hud-label text-hud-amber">TARS pide permiso · {p.tool}</div>
+        <div className="hud-label text-hud-amber">{p.who ?? 'TARS'} pide permiso · {p.tool}</div>
         <div className="my-2 font-mono text-meta break-all whitespace-pre-wrap text-hud-fg/90">{p.detail}</div>
         {p.state === 'pending' ? (
           <div className="flex gap-2">
@@ -147,7 +290,7 @@ function useMedia(query: string) {
 
 export default function App() {
   const notify = (message: string) => toast.error(message)
-  const { msgs, status, say, interrupt, reset, answer, setProject } = useTars(notify)
+  const { msgs, status, say, interrupt, reset, answer, answerQuestionnaire, setProject } = useTars(notify)
   const systems = useSystems(notify)
   // Systems with projects (CASE): the picked project filters their tasks, flow and notices, and goes to TARS.
   const [view, setView] = useState<string | null>(null) // system whose projects view is open
@@ -199,6 +342,7 @@ export default function App() {
 
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const core = useRef<Core | null>(null)
+  const voiceLevelRef = useRef(0)
   const convoRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const busyRef = useRef(false)
@@ -208,7 +352,10 @@ export default function App() {
 
   useEffect(() => {
     core.current = startCore(canvasRef.current!)
-    voice.setLevelSink((x: number) => core.current?.level(x))
+    voice.setLevelSink((x: number) => {
+      voiceLevelRef.current = x
+      core.current?.level(x)
+    })
     voice.onSpeaking(setSpeaking)
     voice.onVoices((v: any[]) => {
       setVoices([...v])
@@ -359,6 +506,7 @@ export default function App() {
 
   return (
     <>
+      <AbyssalShaderBackdrop state={state} />
       <div className="hud-backdrop" aria-hidden />
       <div className="hud-grain" aria-hidden />
 
@@ -394,6 +542,17 @@ export default function App() {
             >
               Comandos <kbd className="rounded border border-hud-line px-1 text-label">Ctrl K</kbd>
             </button>
+            {status.turns >= 30 && (
+              <button
+                type="button"
+                onClick={() => void newConversation()}
+                disabled={status.busy}
+                title="Las sesiones largas reenvían todo el contexto en cada turno. Pulsa para empezar una conversación nueva y ahorrar tokens."
+                className="hidden shrink-0 items-center gap-1.5 rounded-full border border-hud-amber/50 bg-hud-amber/12 px-3 py-1.5 text-meta whitespace-nowrap text-hud-amber transition-colors hover:bg-hud-amber/20 lg:flex"
+              >
+                Sesión larga ({status.turns} turnos) · Reiniciar
+              </button>
+            )}
             <GlassButton size="lg" className={iconBtn} icon={NewIcon} aria-label="Nueva conversación" title="Nueva conversación" disabled={status.busy} onClick={() => void newConversation()} />
             <GlassButton size="lg" className={iconBtn} icon={muted ? MuteIcon : SoundIcon} aria-label={muted ? 'Activar voz' : 'Silenciar voz'} title={muted ? 'Activar voz (M)' : 'Silenciar voz (M)'} onClick={toggleMute} />
             <span className="relative">
@@ -414,7 +573,9 @@ export default function App() {
         {/* The assistant's core. It also draws the work flow while systems are busy; hovering a node names it. */}
         <section className="area-core grid min-h-0 grid-rows-[minmax(180px,1fr)_auto_auto]">
           <div className="relative min-h-0" onMouseMove={onCoreMove} onMouseLeave={() => { setHover(null); core.current?.pointer(null) }}>
-            <canvas ref={canvasRef} className={`absolute inset-0 block size-full ${hover ? 'cursor-help' : ''}`} aria-hidden />
+            <ChromeCoreOverlay state={state} compact={Object.values(flow.running).some(Boolean)} />
+            <canvas ref={canvasRef} className={`absolute inset-0 z-[1] block size-full ${hover ? 'cursor-help' : ''}`} aria-hidden />
+            <CoreScene3D state={state} levelRef={voiceLevelRef} systems={systems} flow={flow} />
             {hover && (
               <div
                 className="pointer-events-none absolute z-10 max-w-[260px] -translate-x-1/2 -translate-y-full rounded-lg border border-hud-line bg-hud-bg/90 px-2.5 py-1.5 text-meta backdrop-blur-sm"
@@ -436,7 +597,7 @@ export default function App() {
             </p>
           )}
           {msgs.map((m) => (
-            <Message key={m.id} m={m} answer={answer} />
+            <Message key={m.id} m={m} answer={answer} answerQuestionnaire={answerQuestionnaire} />
           ))}
         </div>
 
@@ -519,6 +680,7 @@ export default function App() {
           )}
           <div className="flex flex-wrap gap-2">
             <Pill>{status.model}</Pill>
+            <Pill>{status.turns} {status.turns === 1 ? 'turno' : 'turnos'}</Pill>
             <Pill>${status.totalCost.toFixed(4)} esta sesión</Pill>
           </div>
           <p className="text-meta text-hud-faint">Ctrl K: comandos · Espacio: hablar · Enter: enviar · M: silenciar · Esc: detener</p>

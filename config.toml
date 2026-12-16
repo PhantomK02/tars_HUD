@@ -22,6 +22,8 @@ report_finished = true
 path = "systems"
 # Model the delegated systems run with (their subagents can pick their own in .claude/agents/*.md).
 model = "sonnet"
+# Maximum turns per delegated task (0 = unlimited). Prevents runaway loops from burning context tokens.
+max_turns = 35
 # Maximum minutes a delegated task may run.
 timeout_minutes = 30
 

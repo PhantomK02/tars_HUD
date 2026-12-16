@@ -4,14 +4,23 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { voice } from './voice'
 
 export type Part = { kind: 'text'; text: string } | { kind: 'tool'; name: string; detail: string }
-export type Perm = { id: string; tool: string; detail: string; state: 'pending' | 'allowed' | 'denied' }
+export type Perm = { id: string; who?: string; tool: string; detail: string; state: 'pending' | 'allowed' | 'denied' }
+export type QuestionOption = { label: string; description?: string }
+export type QuestionItem = { question: string; header?: string; options?: QuestionOption[]; multiSelect?: boolean }
+export type Questionnaire = {
+  id: string
+  questions: QuestionItem[]
+  state: 'pending' | 'answered' | 'dismissed'
+  answers?: Record<string, string>
+}
 export type Msg =
   | { id: number; role: 'user'; text: string }
   | { id: number; role: 'tars'; parts: Part[]; streaming: boolean; foot?: string }
   | { id: number; role: 'notice'; text: string; err?: boolean }
   | { id: number; role: 'perm'; perm: Perm }
+  | { id: number; role: 'questionnaire'; q: Questionnaire }
 
-export type Status = { link: boolean; model: string; totalCost: number; busy: boolean }
+export type Status = { link: boolean; model: string; turns: number; totalCost: number; busy: boolean }
 
 let nextId = 1
 
@@ -20,7 +29,7 @@ export const tarsEvents = new EventTarget()
 
 export function useTars(onError: (message: string) => void) {
   const [msgs, setMsgs] = useState<Msg[]>([])
-  const [status, setStatus] = useState<Status>({ link: false, model: '—', totalCost: 0, busy: false })
+  const [status, setStatus] = useState<Status>({ link: false, model: '—', turns: 0, totalCost: 0, busy: false })
   const ws = useRef<WebSocket | null>(null)
   const errRef = useRef(onError)
   errRef.current = onError
@@ -43,7 +52,13 @@ export function useTars(onError: (message: string) => void) {
     let timer: number | undefined
 
     const applyStatus = (s: any) =>
-      setStatus((prev) => ({ ...prev, model: s.model ?? prev.model, totalCost: s.total_cost ?? prev.totalCost, busy: s.busy ?? prev.busy }))
+      setStatus((prev) => ({
+        ...prev,
+        model: s.model ?? prev.model,
+        turns: s.turns ?? prev.turns,
+        totalCost: s.total_cost ?? prev.totalCost,
+        busy: s.busy ?? prev.busy,
+      }))
 
     const handle = (ev: any) => {
       switch (ev.type) {
@@ -85,12 +100,30 @@ export function useTars(onError: (message: string) => void) {
           patchLastTars((m) => ({ ...m, parts: [...m.parts, { kind: 'tool', name: ev.name, detail: ev.detail ?? '' }] }))
           break
         case 'permission':
-          setMsgs((list) => [...list, { id: nextId++, role: 'perm', perm: { id: ev.id, tool: ev.tool, detail: ev.detail, state: 'pending' } }])
-          voice.feed('I need your permission to continue.\n\n')
+          setMsgs((list) => [...list, { id: nextId++, role: 'perm', perm: { id: ev.id, who: ev.who, tool: ev.tool, detail: ev.detail, state: 'pending' } }])
+          voice.feed(`${ev.who ? `${ev.who} pide` : 'Necesito tu'} permiso para continuar.\n\n`)
+          voice.flush()
           break
         case 'permission_done':
           setMsgs((list) =>
             list.map((m) => (m.role === 'perm' && m.perm.id === ev.id ? { ...m, perm: { ...m.perm, state: ev.allowed ? 'allowed' : 'denied' } } : m)),
+          )
+          break
+        case 'questionnaire':
+          setMsgs((list) => [
+            ...list,
+            { id: nextId++, role: 'questionnaire', q: { id: ev.id, questions: ev.questions ?? [], state: 'pending' } },
+          ])
+          voice.feed('Tengo unas preguntas para que elijas antes de seguir.\n\n')
+          voice.flush()
+          break
+        case 'questionnaire_done':
+          setMsgs((list) =>
+            list.map((m) =>
+              m.role === 'questionnaire' && m.q.id === ev.id
+                ? { ...m, q: { ...m.q, state: ev.answers ? 'answered' : 'dismissed', answers: ev.answers ?? undefined } }
+                : m,
+            ),
           )
           break
         case 'turn_end': {
@@ -153,6 +186,7 @@ export function useTars(onError: (message: string) => void) {
     interrupt: () => send({ type: 'interrupt' }),
     reset: () => send({ type: 'reset' }),
     answer: (id: string, allow: boolean) => send({ type: 'permission', id, allow }),
+    answerQuestionnaire: (id: string, answers: Record<string, string> | null) => send({ type: 'questionnaire', id, answers }),
     setProject: (system: string, project: string) => send({ type: 'set_project', system, project }),
   }
 }

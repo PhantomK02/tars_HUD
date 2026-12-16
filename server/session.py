@@ -39,6 +39,10 @@ The HUD shows the live flow of delegated work (which system and which agent is b
 --background tasks just say it is running: when it ends, the HUD sends you its result in a [HUD] message and
 you report it to the user then, without being asked.
 Tools that are not pre-approved are requested from the user through a permission prompt in the HUD.
+When you need the user to make decisions, clarify options, or answer a batch of questions (e.g. pending PM/project
+decisions), ALWAYS use the `AskUserQuestion` tool instead of listing questions in plain text: the HUD renders it as
+an interactive questionnaire where the user clicks options or types a custom answer. Keep questions and option labels
+concise and clear (do not repeat the same questions in plain text before or after calling `AskUserQuestion`).
 Lines that start with [HUD] at the top of a user message are added by the HUD, not typed by the user: they say
 which project is selected in the systems that have projects. Follow them when you delegate.
 
@@ -71,8 +75,11 @@ class TarsSession:
         self.client: ClaudeSDKClient | None = None
         self.busy = False
         self.pending: dict[str, asyncio.Future] = {}
+        self.pending_questions: dict[str, asyncio.Future] = {}
         self.history: list[dict] = []
-        self.session_id: str | None = self._load_state().get("session_id")
+        state = self._load_state()
+        self.session_id: str | None = state.get("session_id")
+        self.turns: int = int(state.get("turns") or 0)
         self.total_cost = 0.0
 
     # ---------- persistence ----------
@@ -84,12 +91,12 @@ class TarsSession:
 
     def _save_state(self) -> None:
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(json.dumps({"session_id": self.session_id}), encoding="utf-8")
+        self.state_file.write_text(json.dumps({"session_id": self.session_id, "turns": self.turns}), encoding="utf-8")
 
     # ---------- public API (called from the web layer) ----------
     def status(self) -> dict:
         return {"busy": self.busy, "session_id": self.session_id, "connected": self.client is not None,
-                "model": self.cfg["model"], "total_cost": round(self.total_cost, 4)}
+                "model": self.cfg["model"], "turns": self.turns, "total_cost": round(self.total_cost, 4)}
 
     async def submit(self, text: str, context: str = "", kind: str = "user") -> None:
         """`context` goes before the text sent to the model; the conversation shows only `text`.
@@ -104,12 +111,20 @@ class TarsSession:
             for fut in self.pending.values():
                 if not fut.done():
                     fut.set_result(False)
+            for fut in self.pending_questions.values():
+                if not fut.done():
+                    fut.set_result(None)
             await self.client.interrupt()
 
     def answer_permission(self, pid: str, allow: bool) -> None:
         fut = self.pending.get(pid)
         if fut and not fut.done():
             fut.set_result(allow)
+
+    def answer_questionnaire(self, qid: str, answers: dict[str, str] | None) -> None:
+        fut = self.pending_questions.get(qid)
+        if fut and not fut.done():
+            fut.set_result(answers)
 
     # ---------- SDK plumbing ----------
     def _options(self, resume: str | None) -> ClaudeAgentOptions:
@@ -122,7 +137,7 @@ class TarsSession:
                            "append": HUD_CONTEXT.format(systems=self.systems_text() or "(none found)") + self._local()},
             permission_mode="default",
             can_use_tool=self._can_use_tool,
-            disallowed_tools=["AskUserQuestion"],
+            disallowed_tools=[],
             include_partial_messages=True,
             resume=resume,
             cli_path=cfg.get("cli") or None,
@@ -146,6 +161,22 @@ class TarsSession:
     async def _can_use_tool(self, tool: str, data: dict[str, Any], ctx: ToolPermissionContext):
         if not self.has_clients():
             return PermissionResultDeny(message="Nobody is in the HUD to approve it.")
+        if tool == "AskUserQuestion":
+            questions = data.get("questions") if isinstance(data.get("questions"), list) else []
+            qid = uuid.uuid4().hex[:12]
+            fut: asyncio.Future = asyncio.get_running_loop().create_future()
+            self.pending_questions[qid] = fut
+            await self.broadcast({"type": "questionnaire", "id": qid, "questions": questions})
+            try:
+                answers = await asyncio.wait_for(fut, timeout=self.cfg["permission_timeout"])
+            except asyncio.TimeoutError:
+                answers = None
+            finally:
+                self.pending_questions.pop(qid, None)
+            await self.broadcast({"type": "questionnaire_done", "id": qid, "answers": answers})
+            if isinstance(answers, dict) and answers:
+                return PermissionResultAllow(updated_input={"questions": questions, "answers": answers})
+            return PermissionResultDeny(message="The user dismissed the questionnaire in the HUD.")
         pid = uuid.uuid4().hex[:12]
         fut = asyncio.get_running_loop().create_future()
         self.pending[pid] = fut
@@ -192,6 +223,7 @@ class TarsSession:
                 if item is RESET:
                     await self._disconnect()
                     self.session_id = None
+                    self.turns = 0
                     self._save_state()
                     self.history.clear()
                     await self.broadcast({"type": "reset", **self.status()})
@@ -228,7 +260,7 @@ class TarsSession:
                         if isinstance(block, TextBlock) and not streamed and block.text:
                             reply.append(block.text)
                             await self.broadcast({"type": "delta", "text": block.text})
-                        elif isinstance(block, ToolUseBlock):
+                        elif isinstance(block, ToolUseBlock) and block.name != "AskUserQuestion":
                             await self.broadcast({"type": "tool", "name": block.name,
                                                   "detail": summarize_input(block.name, block.input)})
                     streamed = 0
@@ -241,6 +273,7 @@ class TarsSession:
                         self._save_state()
                 elif isinstance(msg, ResultMessage):
                     self.session_id = msg.session_id or self.session_id
+                    self.turns += 1
                     self._save_state()
                     self.total_cost += msg.total_cost_usd or 0.0
                     self._remember("tars", "".join(reply))

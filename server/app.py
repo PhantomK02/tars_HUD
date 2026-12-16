@@ -13,9 +13,10 @@ import logging
 import os
 import sys
 import tomllib
+import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -67,6 +68,7 @@ if claude_token.load(ROOT):
     log.info("Claude token loaded from .claude-token (this server and its sessions only)")
 
 clients: set[WebSocket] = set()
+delegate_pending: dict[str, asyncio.Future] = {}
 
 
 async def broadcast(event: dict) -> None:
@@ -180,6 +182,35 @@ async def get_projects():
     return JSONResponse(await projects.status(), headers={"Cache-Control": "no-store"})
 
 
+@app.post("/api/delegate-permission")
+async def delegate_permission(request: Request):
+    """Relay a tool permission prompt from a delegated background order (delegate.py) to the HUD."""
+    if request.headers.get("origin"):
+        return JSONResponse({"allow": False, "reason": "Cross-origin requests are not allowed."}, status_code=403)
+    if not clients:
+        return JSONResponse({"allow": False, "reason": "No hay nadie en el HUD para aprobarlo."})
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"allow": False, "reason": "Invalid JSON"}, status_code=400)
+    who = str(body.get("who") or "Sistema delegado")[:80]
+    tool = str(body.get("tool") or "Tool")[:80]
+    detail = str(body.get("detail") or "")[:600]
+    pid = f"del-{uuid.uuid4().hex[:10]}"
+    fut: asyncio.Future = asyncio.get_running_loop().create_future()
+    delegate_pending[pid] = fut
+    await broadcast({"type": "permission", "id": pid, "who": who, "tool": tool, "detail": detail})
+    timeout = int(CFG.get("orchestrator", {}).get("permission_timeout", 300))
+    try:
+        allow = bool(await asyncio.wait_for(fut, timeout=timeout))
+    except asyncio.TimeoutError:
+        allow = False
+    finally:
+        delegate_pending.pop(pid, None)
+    await broadcast({"type": "permission_done", "id": pid, "allowed": allow})
+    return JSONResponse({"allow": allow})
+
+
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket):
     if ws.headers.get("origin") not in ALLOWED_ORIGINS:
@@ -218,7 +249,17 @@ async def ws_endpoint(ws: WebSocket):
                 else:
                     await broadcast({"type": "active_project", "system": sid, "project": slug})
             elif kind == "permission":
-                session.answer_permission(str(msg.get("id")), bool(msg.get("allow")))
+                pid = str(msg.get("id"))
+                allow = bool(msg.get("allow"))
+                fut = delegate_pending.get(pid)
+                if fut and not fut.done():
+                    fut.set_result(allow)
+                else:
+                    session.answer_permission(pid, allow)
+            elif kind == "questionnaire":
+                raw = msg.get("answers")
+                answers = {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else None
+                session.answer_questionnaire(str(msg.get("id")), answers)
             elif kind == "interrupt":
                 await session.interrupt()
             elif kind == "reset":
