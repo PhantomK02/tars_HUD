@@ -221,6 +221,8 @@ async def ws_endpoint(ws: WebSocket):
     await ws.send_text(json.dumps({"type": "hello", **session.status(), "history": session.history,
                                    "active_projects": projects.active}, ensure_ascii=False))
     await ws.send_text(json.dumps({"type": "flow_recent", "items": flow.recent}, ensure_ascii=False))
+    for item in flow.active_live():
+        await ws.send_text(json.dumps(item, ensure_ascii=False))
     try:
         while True:
             try:

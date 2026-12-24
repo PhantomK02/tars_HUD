@@ -118,5 +118,175 @@ class SubagentsByDescription(unittest.TestCase):
         ])
 
 
+class LiveStatus(unittest.TestCase):
+    """Generic live_status_dir JSON files (schema_version: 1) emit live_status + flow events and expire safely."""
+
+    def test_active_dedup_clear_and_active_live(self):
+        import os
+        from datetime import datetime, timezone
+
+        tmp = Path(tempfile.mkdtemp())
+        live_dir = tmp / "case-live"
+        live_dir.mkdir()
+        system = {"id": "case", "live_status_dir": str(live_dir), "agents": [{"id": "code-reviewer"}]}
+        w = FlowWatcher([system], None, None)
+
+        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        payload = {
+            "schema_version": 1,
+            "project": "billing",
+            "agent": "code-reviewer",
+            "phase": "gemini_code_review",
+            "message": "Revisando BIL-014 con Gemini…",
+            "task": "BIL-014",
+            "model": "gemini-4-neon-high",
+            "active": True,
+            "pid": os.getpid(),
+            "started_at": now_iso,
+            "updated_at": now_iso,
+        }
+        status_file = live_dir / "billing.json"
+        status_file.write_text(json.dumps(payload), encoding="utf-8")
+
+        ev1 = w._scan_live(datetime.now(timezone.utc).timestamp())
+        self.assertEqual([e["type"] for e in ev1], ["live_status", "flow"])
+        self.assertTrue(ev1[0]["active"])
+        self.assertEqual(ev1[0]["agent"], "code-reviewer")
+        self.assertEqual(ev1[0]["message"], "Revisando BIL-014 con Gemini…")
+        self.assertEqual(ev1[1]["kind"], "status")
+        self.assertEqual(len(w.active_live()), 1)
+
+        # Unchanged file emits nothing.
+        self.assertEqual(w._scan_live(datetime.now(timezone.utc).timestamp()), [])
+
+        # Setting active=False clears state and emits idle + done.
+        payload["active"] = False
+        payload["phase"] = "idle"
+        payload["message"] = ""
+        status_file.write_text(json.dumps(payload), encoding="utf-8")
+        ev2 = w._scan_live(datetime.now(timezone.utc).timestamp())
+        self.assertEqual([e["type"] for e in ev2], ["live_status", "flow"])
+        self.assertFalse(ev2[0]["active"])
+        self.assertEqual(ev2[1]["kind"], "done")
+        self.assertEqual(w.active_live(), [])
+
+    def test_stale_and_dead_pid_ignored_or_cleared(self):
+        import os
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import patch
+
+        tmp = Path(tempfile.mkdtemp())
+        live_dir = tmp / "case-live"
+        live_dir.mkdir()
+        system = {"id": "case", "live_status_dir": str(live_dir), "agents": [{"id": "developer"}]}
+        w = FlowWatcher([system], None, None)
+
+        old_iso = (datetime.now(timezone.utc) - timedelta(seconds=300)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        f = live_dir / "billing.json"
+        # Hook-emitted status (pid=None) expires after LIVE_TTL (180 s).
+        f.write_text(json.dumps({
+            "schema_version": 1,
+            "project": "billing",
+            "agent": "developer",
+            "phase": "skill",
+            "message": "Trabajando en BIL-014…",
+            "active": True,
+            "pid": None,
+            "updated_at": old_iso,
+        }), encoding="utf-8")
+        self.assertEqual(w._scan_live(datetime.now(timezone.utc).timestamp()), [])
+
+        # Reviewer status with an alive pid stays active past 180 s (Codex/Gemini allow up to 900 s).
+        f.write_text(json.dumps({
+            "schema_version": 1,
+            "project": "billing",
+            "agent": "code-reviewer",
+            "phase": "codex_code_review",
+            "message": "Revisando BIL-014 con Codex…",
+            "active": True,
+            "pid": os.getpid(),
+            "updated_at": old_iso,
+        }), encoding="utf-8")
+        with patch("flow.procs.alive", return_value=True):
+            evs = w._scan_live(datetime.now(timezone.utc).timestamp())
+            self.assertEqual([e["type"] for e in evs], ["live_status", "flow"])
+            self.assertEqual(evs[0]["phase"], "codex_code_review")
+
+        # A half-written/corrupt file on disk does not falsely clear an active state.
+        f.write_text("{truncated", encoding="utf-8")
+        self.assertEqual(w._scan_live(datetime.now(timezone.utc).timestamp()), [])
+        self.assertEqual(len(w.active_live()), 1)
+
+        # Dead pid immediately clears the previously active state.
+        fresh_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        f.write_text(json.dumps({
+            "schema_version": 1,
+            "project": "billing",
+            "agent": "code-reviewer",
+            "phase": "codex_code_review",
+            "message": "Revisando BIL-014 con Codex…",
+            "active": True,
+            "pid": 999999,
+            "updated_at": fresh_iso,
+        }), encoding="utf-8")
+        with patch("flow.procs.alive", return_value=False):
+            cleared = w._scan_live(datetime.now(timezone.utc).timestamp())
+            self.assertEqual([e["type"] for e in cleared], ["live_status", "flow"])
+            self.assertFalse(cleared[0]["active"])
+            self.assertEqual(w.active_live(), [])
+
+
+class ReasoningAndCleanCommands(unittest.TestCase):
+    """Agents emit readable reasoning lines and never dump raw local-path shell scripts."""
+
+    def test_bash_prefers_description_and_sanitizes_raw_paths(self):
+        from flow import classify
+
+        self.assertEqual(
+            classify("PowerShell", {"command": "$p='C:\\Users\\demo\\secret'; ls $p", "description": "Comprobar archivos del proyecto"}),
+            ("command", "Comprobar archivos del proyecto"),
+        )
+        kind, detail = classify("PowerShell", {"command": "$p='C:\\Users\\demo\\secret'; ls $p"})
+        self.assertEqual(kind, "command")
+        self.assertNotIn("C:\\Users", detail)
+        self.assertEqual(detail, "Inspeccionando archivos del proyecto")
+
+        # CASE 0.22.0 ask / codex commands and secret redaction.
+        self.assertEqual(classify("Bash", {"command": "python scripts/case.py ask code_review --project billing"}),
+                         ("command", "Consultando al revisor externo"))
+        self.assertEqual(classify("Bash", {"command": "python scripts/case.py codex --project billing"}),
+                         ("command", "Consultando a Codex"))
+        _, desc = classify("Bash", {"command": "curl ...", "description": "Usar Bearer abcdef1234567890 en C:/Users/demo/app.py"})
+        self.assertNotIn("abcdef1234567890", desc)
+        self.assertNotIn("C:/Users", desc)
+        self.assertIn("[redacted]", desc)
+
+    def test_mid_turn_text_and_thinking_emit_thought_but_end_turn_does_not(self):
+        tmp = Path(tempfile.mkdtemp())
+        f = tmp / "s-3.jsonl"
+        rows = [
+            {"type": "assistant", "message": {"content": [
+                {"type": "thinking", "thinking": "Voy a revisar la configuración antes de editar."},
+                {"type": "tool_use", "id": "t1", "name": "Read", "input": {"file_path": "a/b.py"}},
+            ]}},
+            {"type": "assistant", "message": {"content": [
+                {"type": "text", "text": "Ahora compruebo los tests en C:\\Users\\demo\\repo\\tests."},
+                {"type": "tool_use", "id": "t2", "name": "Bash", "input": {"command": "pytest", "description": "Ejecutar suite de tests"}},
+            ]}},
+            {"type": "assistant", "message": {"stop_reason": "end_turn", "content": [
+                {"type": "text", "text": "Todo listo, tests en verde."},
+            ]}},
+        ]
+        f.write_text("\n".join(json.dumps(r) for r in rows) + "\n", encoding="utf-8")
+        w = FlowWatcher([], None, None)
+        w.offsets[f] = 0
+        evs = w._read({"id": "case", "agents": []}, f, f.stat().st_size)
+        thoughts = [e["detail"] for e in evs if e["kind"] == "thought"]
+        self.assertEqual(thoughts, [
+            "Voy a revisar la configuración antes de editar.",
+            "Ahora compruebo los tests en repo/tests.",
+        ])
+
+
 if __name__ == "__main__":
     unittest.main()

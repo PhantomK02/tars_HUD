@@ -22,6 +22,50 @@ export type Msg =
 
 export type Status = { link: boolean; model: string; turns: number; totalCost: number; busy: boolean }
 
+function basename(s: string) {
+  const clean = s.replace(/["'`]/g, '').trim()
+  const parts = clean.split(/[/\\]/)
+  return parts[parts.length - 1] || clean
+}
+
+/** Human-readable single-line Spanish status for what TARS is doing right now (overwrites in place). */
+function describeTool(name: string, detail = ''): string {
+  const raw = detail.replace(/^[a-z_]+:\s*/i, '').trim()
+  const low = raw.toLowerCase()
+  switch (name) {
+    case 'Read':
+      return raw ? `Leyendo ${basename(raw)}…` : 'Leyendo un fichero…'
+    case 'Edit':
+    case 'MultiEdit':
+    case 'Write':
+      return raw ? `Actualizando ${basename(raw)}…` : 'Editando un fichero…'
+    case 'Grep':
+    case 'Glob':
+      return raw ? `Buscando «${raw.slice(0, 48)}»…` : 'Buscando en el proyecto…'
+    case 'WebSearch':
+    case 'WebFetch':
+      return 'Consultando en la web…'
+    case 'Bash':
+    case 'PowerShell': {
+      if (low.includes('delegate.py') && low.includes('--projects')) return 'Consultando proyectos…'
+      if (low.includes('delegate.py') && low.includes('--status')) return 'Comprobando el estado de una orden…'
+      if (low.includes('delegate.py') && low.includes('--hub')) return 'Lanzando orden global…'
+      if (low.includes('delegate.py')) {
+        const m = raw.match(/delegate\.py\s+([a-z0-9_-]+)/i)
+        return m ? `Delegando orden en ${m[1].toUpperCase()}…` : 'Delegando orden en el sistema…'
+      }
+      if (low.includes('case.py')) return 'Consultando el estado de CASE…'
+      if (/[a-z]:[/\\]|\/(?:users|home|mnt)\/|^\$|\b(?:token|secret|password|bearer|api_key)\b/i.test(raw)) {
+        return 'Ejecutando comando…'
+      }
+      const short = raw.split(/\s+/).slice(0, 4).join(' ').slice(0, 48)
+      return short ? `Ejecutando ${short}…` : 'Ejecutando comando…'
+    }
+    default:
+      return raw ? `${name}: ${raw.slice(0, 56)}…` : `Usando ${name}…`
+  }
+}
+
 let nextId = 1
 
 /** Every raw server event, for views that follow the work (the flow). */
@@ -30,6 +74,7 @@ export const tarsEvents = new EventTarget()
 export function useTars(onError: (message: string) => void) {
   const [msgs, setMsgs] = useState<Msg[]>([])
   const [status, setStatus] = useState<Status>({ link: false, model: '—', turns: 0, totalCost: 0, busy: false })
+  const [activity, setActivity] = useState('')
   const ws = useRef<WebSocket | null>(null)
   const errRef = useRef(onError)
   errRef.current = onError
@@ -82,10 +127,12 @@ export function useTars(onError: (message: string) => void) {
             ev.kind === 'report' ? { id: nextId++, role: 'notice', text: ev.text } : { id: nextId++, role: 'user', text: ev.text },
             { id: nextId++, role: 'tars', parts: [], streaming: true },
           ])
+          setActivity(ev.kind === 'report' ? 'Preparando resumen de la orden…' : 'Analizando tu petición…')
           setStatus((s) => ({ ...s, busy: true }))
           break
         case 'delta':
           ensureTars()
+          setActivity('Redactando respuesta…')
           patchLastTars((m) => {
             const parts = m.parts.slice()
             const last = parts[parts.length - 1]
@@ -97,19 +144,23 @@ export function useTars(onError: (message: string) => void) {
           break
         case 'tool':
           ensureTars()
+          setActivity(describeTool(ev.name, ev.detail ?? ''))
           patchLastTars((m) => ({ ...m, parts: [...m.parts, { kind: 'tool', name: ev.name, detail: ev.detail ?? '' }] }))
           break
         case 'permission':
+          setActivity(`${ev.who ? `${ev.who} pide` : 'Esperando'} permiso (${ev.tool})…`)
           setMsgs((list) => [...list, { id: nextId++, role: 'perm', perm: { id: ev.id, who: ev.who, tool: ev.tool, detail: ev.detail, state: 'pending' } }])
           voice.feed(`${ev.who ? `${ev.who} pide` : 'Necesito tu'} permiso para continuar.\n\n`)
           voice.flush()
           break
         case 'permission_done':
+          setActivity(ev.allowed ? 'Permiso concedido, continuando…' : 'Permiso denegado…')
           setMsgs((list) =>
             list.map((m) => (m.role === 'perm' && m.perm.id === ev.id ? { ...m, perm: { ...m.perm, state: ev.allowed ? 'allowed' : 'denied' } } : m)),
           )
           break
         case 'questionnaire':
+          setActivity('Esperando tus respuestas al cuestionario…')
           setMsgs((list) => [
             ...list,
             { id: nextId++, role: 'questionnaire', q: { id: ev.id, questions: ev.questions ?? [], state: 'pending' } },
@@ -118,6 +169,7 @@ export function useTars(onError: (message: string) => void) {
           voice.flush()
           break
         case 'questionnaire_done':
+          setActivity(ev.answers ? 'Procesando tus respuestas…' : 'Cuestionario cancelado…')
           setMsgs((list) =>
             list.map((m) =>
               m.role === 'questionnaire' && m.q.id === ev.id
@@ -135,6 +187,7 @@ export function useTars(onError: (message: string) => void) {
             .filter(Boolean)
             .join(' · ')
           patchLastTars((m) => ({ ...m, streaming: false, foot }))
+          setActivity('')
           voice.flush()
           applyStatus({ ...ev, busy: false })
           break
@@ -143,6 +196,7 @@ export function useTars(onError: (message: string) => void) {
           errRef.current(ev.message)
           break
         case 'reset':
+          setActivity('')
           setMsgs([{ id: nextId++, role: 'notice', text: 'New conversation. TARS starts without the previous context.' }])
           applyStatus(ev)
           break
@@ -157,6 +211,7 @@ export function useTars(onError: (message: string) => void) {
         setStatus((s) => ({ ...s, link: true }))
       }
       sock.onclose = () => {
+        setActivity('')
         setStatus((s) => ({ ...s, link: false, busy: false }))
         if (!closed) timer = window.setTimeout(connect, Math.min(10000, 800 * 2 ** retry++))
       }
@@ -182,6 +237,7 @@ export function useTars(onError: (message: string) => void) {
   return {
     msgs,
     status,
+    activity,
     say: (text: string) => send({ type: 'say', text }),
     interrupt: () => send({ type: 'interrupt' }),
     reset: () => send({ type: 'reset' }),

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -82,6 +83,7 @@ def load_systems(bases: Path | list[Path], local: dict | None = None) -> list[di
             "plugin": meta.get("plugin") or None,
             "status_prompt": bool(meta.get("status_prompt", False)),
             "verify_command": meta.get("verify_command") or None,
+            "live_status_dir": str(meta["live_status_dir"]).replace("{temp}", tempfile.gettempdir()) if meta.get("live_status_dir") else None,
             "project_env": meta.get("project_env") or None,
             "agents": [
                 {"id": a["id"], "name": a.get("name", a["id"]), "icon": a.get("icon", "bot"),

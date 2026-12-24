@@ -14,31 +14,35 @@ export type NodeState = 'idle' | 'active' | 'done'
 export type FlowData = { systems: System[]; nodes: Record<string, NodeData>; running: Record<string, boolean> }
 
 export const ACTIVE_MS = 3500
+const THOUGHT_MS = 8000
 export const sysKey = (s: string) => `s:${s}`
 export const agentKey = (s: string, a: string) => `a:${s}:${a}`
 
 export const VERB: Record<string, string> = {
-  task: 'gets the task',
-  read: 'reads',
-  search: 'searches',
-  write: 'writes',
-  command: 'runs',
-  web: 'browses',
-  agent: 'starts an agent',
-  skill: 'takes over',
-  back: 'takes over again after',
-  mcp: 'uses',
-  other: 'works',
-  done: 'done',
-  delegate: 'delegates to',
-  answer: 'answers',
-  ask: 'got your request',
+  task: 'recibe encargo',
+  read: 'lee',
+  search: 'busca',
+  write: 'edita',
+  command: '',
+  web: 'consulta',
+  agent: 'lanza',
+  skill: 'toma el relevo',
+  back: 'retoma tras',
+  mcp: 'usa',
+  status: '',
+  thought: '',
+  other: 'trabaja en',
+  done: 'listo',
+  delegate: 'delega en',
+  answer: 'responde',
+  ask: 'procesando petición',
 }
 
 /** Node state at `now`: active within ACTIVE_MS of its last event, or while its system runs. */
 export function nodeState(key: string, f: FlowData, now: number): NodeState {
   const n = f.nodes[key]
   if (n && now - n.last < ACTIVE_MS) return 'active'
+  if (key.startsWith('a:') && f.running[key]) return 'active'
   if (key.startsWith('s:')) {
     const id = key.slice(2)
     if (Object.entries(f.running).some(([k, v]) => v && k.startsWith(`${id}:`))) return 'active'
@@ -49,6 +53,7 @@ export function nodeState(key: string, f: FlowData, now: number): NodeState {
 export const isLive = (f: FlowData) => Object.entries(f.running).some(([k, v]) => v && k !== 'tars')
 
 type Last = { at: number; kind: string; text: string; who: string }
+type LiveEntry = { system: string; project: string; agent: string | null; message: string; at: number }
 
 /** `active`: project picked per system. Work on other projects of that system is left out of the flow. */
 export function useFlow(systems: System[], active: Record<string, string> = {}) {
@@ -63,10 +68,14 @@ export function useFlow(systems: System[], active: Record<string, string> = {}) 
   useEffect(() => {
     if (activeKey === firstKey.current) return
     firstKey.current = activeKey
-    setNodes((n) => Object.fromEntries(Object.entries(n).filter(([k]) => !Object.keys(activeRef.current).some((s) => k === sysKey(s) || k.startsWith(`a:${s}:`)))))
+    const switched = Object.keys(activeRef.current)
+    setNodes((n) => Object.fromEntries(Object.entries(n).filter(([k]) => !switched.some((s) => k === sysKey(s) || k.startsWith(`a:${s}:`)))))
+    setRunning((r) => Object.fromEntries(Object.entries(r).filter(([k]) => !switched.some((s) => k.startsWith(`${s}:`) || k.startsWith(`a:${s}:`)))))
   }, [activeKey])
   const [running, setRunning] = useState<Record<string, boolean>>({})
   const [last, setLast] = useState<Last | null>(null)
+  const [liveMap, setLiveMap] = useState<Record<string, LiveEntry>>({})
+  const liveAgentsRef = useRef<Record<string, string>>({})
 
   useEffect(() => {
     const byId = (id: string) => systems.find((s) => s.id === id)
@@ -76,7 +85,13 @@ export function useFlow(systems: System[], active: Record<string, string> = {}) 
         for (const k of keys) c[k] = { hits: (c[k]?.hits ?? 0) + 1, last: at, detail: detail || c[k]?.detail || '' }
         return c
       })
-    const note = (kind: string, text: string, who: string, at = Date.now()) => setLast({ at, kind, text, who })
+    const note = (kind: string, text: string, who: string, at = Date.now()) =>
+      setLast((prev) => {
+        // Keep a recent agent reasoning line visible instead of letting fast mechanical tool calls erase it.
+        const lowLevel = kind === 'read' || kind === 'search' || kind === 'write' || kind === 'command' || kind === 'other'
+        if (lowLevel && prev && prev.kind === 'thought' && at - prev.at < THOUGHT_MS) return prev
+        return { at, kind, text, who }
+      })
 
     const onFlow = (ev: any, replay = false) => {
       const at = replay ? Date.parse(ev.t) || 0 : Date.now()
@@ -123,8 +138,54 @@ export function useFlow(systems: System[], active: Record<string, string> = {}) 
           setNodes({})
           setRunning({})
           setLast(null)
+          setLiveMap({})
+          liveAgentsRef.current = {}
           setEvents([])
           break
+        case 'live_status': {
+          const sys = byId(ev.system)
+          if (!sys) break
+          const proj = String(ev.project ?? '')
+          const lk = `${ev.system}:${proj}`
+          const runKey = `${ev.system}:live-${proj.slice(0, 8)}`
+          const prevAgentKey = liveAgentsRef.current[lk]
+          const picked = activeRef.current[ev.system]
+          const matchesProject = !picked || !proj || proj === picked
+          if (ev.active) {
+            const at = Date.now()
+            const agent = sys.agents.find((a) => a.id === ev.agent)
+            const nextAgentKey = agent ? agentKey(sys.id, agent.id) : ''
+            setLiveMap((m) => ({
+              ...m,
+              [lk]: { system: ev.system, project: proj, agent: agent?.id ?? null, message: String(ev.message ?? ''), at },
+            }))
+            if (matchesProject) {
+              setRunning((r) => {
+                const next = { ...r, [runKey]: true, [`${ev.system}:pending`]: false }
+                if (prevAgentKey && prevAgentKey !== nextAgentKey) next[prevAgentKey] = false
+                if (nextAgentKey) next[nextAgentKey] = true
+                return next
+              })
+              if (nextAgentKey) liveAgentsRef.current[lk] = nextAgentKey
+              else delete liveAgentsRef.current[lk]
+              touch(nextAgentKey ? [sysKey(sys.id), nextAgentKey] : [sysKey(sys.id)], String(ev.message ?? ''), at)
+            }
+          } else {
+            setLiveMap((m) => {
+              if (!(lk in m)) return m
+              const copy = { ...m }
+              delete copy[lk]
+              return copy
+            })
+            delete liveAgentsRef.current[lk]
+            setRunning((r) => {
+              const next = { ...r, [runKey]: false }
+              if (prevAgentKey) next[prevAgentKey] = false
+              return next
+            })
+          }
+          break
+        }
         case 'flow':
           onFlow(ev)
           break
@@ -150,5 +211,22 @@ export function useFlow(systems: System[], active: Record<string, string> = {}) 
   const current = last && (live || Date.now() - last.at < ACTIVE_MS) ? last : null
   // One line under the core: "Code agents · Tests · runs · node --test".
   const action = current ? [current.who, VERB[current.kind] ?? current.kind, current.text].filter(Boolean).join(' · ') : ''
-  return { flow, live, action, events }
+
+  // Active structured live-status message (e.g. from CASE's %TEMP%/case-live/<slug>.json), filtered by active project.
+  const latestLive = Object.values(liveMap)
+    .filter((entry) => {
+      const picked = active[entry.system]
+      return !picked || !entry.project || entry.project === picked
+    })
+    .sort((a, b) => b.at - a.at)[0]
+  const liveMessage = (() => {
+    if (!latestLive || !latestLive.message) return ''
+    const sys = systems.find((s) => s.id === latestLive.system)
+    if (!sys) return latestLive.message
+    const agent = latestLive.agent ? sys.agents.find((a) => a.id === latestLive.agent) : undefined
+    const who = agent ? `${sys.name} · ${agent.name}` : sys.name
+    return `${who} · ${latestLive.message}`
+  })()
+
+  return { flow, live, action, liveMessage, events }
 }

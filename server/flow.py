@@ -17,15 +17,24 @@ import asyncio
 import json
 import logging
 import re
+import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Awaitable, Callable
+
+_SHARED = str(Path(__file__).resolve().parent.parent / "shared")
+if _SHARED not in sys.path:
+    sys.path.insert(0, _SHARED)
+import procs  # noqa: E402
 
 log = logging.getLogger("tars-hud.flow")
 
 PROJECTS = Path.home() / ".claude" / "projects"
 POLL = 1.2          # seconds between looks at the transcript folders
 RECENT = 20 * 60    # only files touched in the last 20 minutes are followed
+LIVE_TTL = 180      # seconds before a live-status file without a live pid is treated as stale
+LIVE_ALIVE_TTL = 960  # ceiling when pid is confirmed alive (CASE reviewers allow up to 900 s)
 MAX_READ = 512_000  # bytes read from one file per poll
 # Sessions someone is working in by hand are not delegated work, so they are not shown. Delegations (claude -p)
 # carry an SDK or print entrypoint instead.
@@ -37,9 +46,79 @@ def slug(path: str) -> str:
     return re.sub(r"[^A-Za-z0-9]", "-", path)
 
 
+def _parse_iso(ts: Any) -> float | None:
+    if not isinstance(ts, str) or not ts:
+        return None
+    try:
+        dt = datetime.fromisoformat(ts.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.timestamp()
+    except ValueError:
+        return None
+
+
 def _short(text: Any, n: int = 140) -> str:
     text = " ".join(str(text).split())
     return text if len(text) <= n else text[: n - 1] + "…"
+
+
+_ABS_PATH = re.compile(r"""(?:[A-Za-z]:[/\\]|/(?:Users|home|mnt)/)[^\s'"`;,|]+""")
+_SECRET = re.compile(
+    r"""(?:\b(?:sk-ant-[A-Za-z0-9_-]{10,}|sk-[A-Za-z0-9_-]{16,}|gh[pous]_[A-Za-z0-9_]{16,}|github_pat_[A-Za-z0-9_]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,})\b|Bearer\s+[A-Za-z0-9._~+/=-]{12,}|\b(?:api[_-]?key|token|password|passwd|secret)\s*[:=]\s*[^\s'"`;,|]{4,})""",
+    re.IGNORECASE,
+)
+
+
+def _redact(text: str) -> str:
+    """Strip local absolute paths and obvious credentials/tokens before showing text in the HUD."""
+    text = _SECRET.sub("[redacted]", text)
+    return _ABS_PATH.sub(lambda m: _name(m.group(0)), text)
+
+
+def _summary_line(text: Any, n: int = 120) -> str:
+    """First readable reasoning line from a thinking/text block, stripped of markdown noise, paths and secrets."""
+    for raw_line in str(text or "").splitlines():
+        line = re.sub(r"^[\s#>*\-•]+", "", raw_line).strip()
+        line = line.replace("**", "").replace("`", "")
+        if not line or len(line) < 4:
+            continue
+        line = _redact(line)
+        # Keep up to the first sentence break if it's already informative.
+        for sep in (". ", " — ", ": "):
+            idx = line.find(sep)
+            if 18 <= idx <= n:
+                line = line[: idx + (1 if sep == ". " else 0)]
+                break
+        return _short(line, n)
+    return ""
+
+
+def _clean_command(cmd: str) -> str:
+    """Human-readable fallback when a Bash/PowerShell tool call has no `description`."""
+    raw = " ".join(str(cmd or "").split())
+    low = raw.casefold()
+    if not raw:
+        return "Ejecutando comando en terminal"
+    if _SECRET.search(raw):
+        return "Ejecutando comando en terminal"
+    if "case.py" in low and "codex" in low:
+        return "Consultando a Codex"
+    if "case.py" in low and "gemini" in low:
+        return "Consultando a Gemini"
+    if "case.py" in low and "ask" in low:
+        return "Consultando al revisor externo"
+    if "case.py" in low and "verify" in low:
+        return "Ejecutando tests del proyecto"
+    if "case.py" in low:
+        return "Consultando el estado en CASE"
+    if any(k in low for k in ("pytest", "unittest", "npm test", "vitest", "cargo test")):
+        return "Ejecutando tests"
+    if raw.startswith("git ") or " git " in low:
+        return "Comprobando repositorio Git"
+    if raw.startswith(("$", "cd ", "Set-Location", "Get-ChildItem", "ls ", "dir ")) or _ABS_PATH.search(raw):
+        return "Inspeccionando archivos del proyecto"
+    return _short(_redact(raw), 70)
 
 
 def _name(p: str) -> str:
@@ -86,18 +165,19 @@ def classify(tool: str, data: dict[str, Any]) -> tuple[str, str]:
     if tool == "Skill":
         return "skill", str(data.get("skill") or data.get("command") or "").strip().lstrip("/")
     if tool in ("Agent", "Task"):
-        return "agent", _short(data.get("description") or data.get("prompt") or "", 90)
+        return "agent", _short(_redact(str(data.get("description") or data.get("prompt") or "")), 90)
     if tool in ("Edit", "Write", "MultiEdit", "NotebookEdit"):
         return "write", _name(path)
     if tool == "Read":
         return "read", _name(path)
     if tool in ("Glob", "Grep", "LS"):
         where = f" in {_name(path)}" if path else ""
-        return "search", _short(f"{data.get('pattern') or ''}{where}", 110)
+        return "search", _short(_redact(f"{data.get('pattern') or ''}{where}"), 110)
     if tool in ("Bash", "PowerShell"):
-        return "command", _short(data.get("command", ""), 110)
+        desc = _short(_redact(str(data.get("description") or "")), 110)
+        return "command", desc or _clean_command(str(data.get("command") or ""))
     if tool in ("WebFetch", "WebSearch"):
-        return "web", _short(data.get("url") or data.get("query") or "", 110)
+        return "web", _short(_redact(str(data.get("url") or data.get("query") or "")), 110)
     if tool.startswith("mcp__"):
         return "mcp", tool.split("__", 2)[-1]
     return "other", tool
@@ -120,15 +200,21 @@ class FlowWatcher:
         self.projects: dict[str, str | None] = {}  # session id -> project, from the task registry
         self.task_dirs: list[tuple[str, str]] = []  # (system id, cwd) of recent tasks run outside their system folder
         self.task_dirs_at = 0.0
+        self.live_state: dict[tuple[str, str], dict] = {}  # (system id, project) -> last active live_status payload
         self.recent: list[dict] = []  # last events, for clients that connect mid-run
+
+    def active_live(self) -> list[dict]:
+        """Current active live_status snapshots, without internal keys, for newly connected clients."""
+        return [{k: v for k, v in item.items() if not k.startswith("_")} for item in self.live_state.values()]
 
     async def run(self) -> None:
         while True:
             try:
                 if self.has_clients():
                     for ev in await asyncio.to_thread(self.scan):
-                        self.recent.append(ev)
-                        del self.recent[:-40]
+                        if ev.get("type") == "flow":
+                            self.recent.append(ev)
+                            del self.recent[:-40]
                         await self.broadcast(ev)
             except asyncio.CancelledError:
                 raise
@@ -181,6 +267,136 @@ class FlowWatcher:
                     self.offsets[f] = 0
                 if st.st_size > self.offsets[f]:
                     events.extend(self._read(system, f, st.st_size))
+        events.extend(self._scan_live(now))
+        return events
+
+    def _scan_live(self, now: float) -> list[dict]:
+        """Read optional live-status JSON files declared by a system (system.toml `live_status_dir`)."""
+        events: list[dict] = []
+        for system in self.systems:
+            live_dir = system.get("live_status_dir")
+            if not live_dir:
+                continue
+            sid = system["id"]
+            folder = Path(live_dir)
+            seen_keys: set[tuple[str, str]] = set()
+            if folder.is_dir():
+                for f in sorted(folder.glob("*.json")):
+                    try:
+                        raw = f.read_text(encoding="utf-8")
+                        data = json.loads(raw)
+                        mtime = f.stat().st_mtime
+                    except (OSError, json.JSONDecodeError):
+                        # Transient lock or half-written file: keep previous state until the next poll.
+                        if f.exists():
+                            seen_keys.add((sid, f.stem))
+                        continue
+                    if not isinstance(data, dict) or data.get("schema_version") != 1:
+                        continue
+                    project = str(data.get("project") or f.stem).strip()
+                    if not project:
+                        continue
+                    key = (sid, project)
+                    seen_keys.add(key)
+
+                    is_active = bool(data.get("active"))
+                    pid = data.get("pid")
+                    pid_alive: bool | None = None
+                    if is_active and isinstance(pid, int) and pid > 0:
+                        pid_alive = procs.alive(pid)
+                        if pid_alive is False:
+                            is_active = False
+                    if is_active:
+                        upd = _parse_iso(data.get("updated_at"))
+                        age = now - (upd if upd is not None else mtime)
+                        ttl = LIVE_ALIVE_TTL if pid_alive is True else LIVE_TTL
+                        if age > ttl:
+                            is_active = False
+
+                    if is_active:
+                        agent = str(data.get("agent") or "").strip() or None
+                        phase = str(data.get("phase") or "").strip() or "status"
+                        message = _short(_redact(str(data.get("message") or "")), 160)
+                        task = str(data.get("task") or "").strip() or None
+                        model = str(data.get("model") or "").strip() or None
+                        updated_at = str(data.get("updated_at") or "")
+                        sig = (agent, phase, message, task, model, updated_at)
+                        if self.live_state.get(key, {}).get("_sig") != sig:
+                            ev_live = {
+                                "type": "live_status",
+                                "system": sid,
+                                "project": project,
+                                "agent": agent,
+                                "phase": phase,
+                                "message": message,
+                                "task": task,
+                                "model": model,
+                                "active": True,
+                                "t": updated_at,
+                            }
+                            self.live_state[key] = {**ev_live, "_sig": sig}
+                            events.append(ev_live)
+                            events.append({
+                                "type": "flow",
+                                "system": sid,
+                                "session": f"live-{project[:8]}",
+                                "project": project,
+                                "agent": agent,
+                                "kind": "status",
+                                "detail": message or phase,
+                                "t": updated_at,
+                            })
+                    elif key in self.live_state:
+                        self.live_state.pop(key, None)
+                        updated_at = str(data.get("updated_at") or "")
+                        events.append({
+                            "type": "live_status",
+                            "system": sid,
+                            "project": project,
+                            "agent": None,
+                            "phase": "idle",
+                            "message": "",
+                            "task": None,
+                            "model": None,
+                            "active": False,
+                            "t": updated_at,
+                        })
+                        events.append({
+                            "type": "flow",
+                            "system": sid,
+                            "session": f"live-{project[:8]}",
+                            "project": project,
+                            "agent": None,
+                            "kind": "done",
+                            "detail": "",
+                            "t": updated_at,
+                        })
+
+            for key in [k for k in self.live_state if k[0] == sid and k not in seen_keys]:
+                self.live_state.pop(key, None)
+                project = key[1]
+                events.append({
+                    "type": "live_status",
+                    "system": sid,
+                    "project": project,
+                    "agent": None,
+                    "phase": "idle",
+                    "message": "",
+                    "task": None,
+                    "model": None,
+                    "active": False,
+                    "t": "",
+                })
+                events.append({
+                    "type": "flow",
+                    "system": sid,
+                    "session": f"live-{project[:8]}",
+                    "project": project,
+                    "agent": None,
+                    "kind": "done",
+                    "detail": "",
+                    "t": "",
+                })
         return events
 
     def _agent_name(self, f: Path, system: dict) -> str | None:
@@ -258,8 +474,26 @@ class FlowWatcher:
             if row.get("type") != "assistant":
                 continue
             msg = row.get("message") or {}
-            for block in msg.get("content") or []:
-                if isinstance(block, dict) and block.get("type") == "tool_use":
+            blocks = [b for b in (msg.get("content") or []) if isinstance(b, dict)]
+            # Extract one readable reasoning line per assistant message (prefer mid-turn text over thinking).
+            thought = ""
+            if msg.get("stop_reason") != "end_turn":
+                for b in blocks:
+                    if b.get("type") == "text":
+                        thought = _summary_line(b.get("text"))
+                        if thought:
+                            break
+            if not thought:
+                for b in blocks:
+                    if b.get("type") == "thinking":
+                        thought = _summary_line(b.get("thinking"))
+                        if thought:
+                            break
+            if thought:
+                out.append({**base, "agent": agent or self.skills.get(session), "kind": "thought",
+                            "detail": thought, "t": t})
+            for block in blocks:
+                if block.get("type") == "tool_use":
                     data = block.get("input") or {}
                     kind, detail = classify(block.get("name", ""), data)
                     if kind == "skill":

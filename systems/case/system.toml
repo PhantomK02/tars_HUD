@@ -49,6 +49,9 @@ verify_command = ["python", "{system_dir}/scripts/case.py", "verify", "--project
 verify_timeout = 900
 verify_error_codes = [2]
 
+# Live one-line status files written atomically by CASE (<temp>/case-live/<slug>.json, schema_version 1).
+live_status_dir = "{temp}/case-live"
+
 # Agents: CASE's final ids (plugin 0.5.0). Most are skills (case:<id>, see `plugin` above). code-reviewer and refuter are
 # subagents launched with the Agent tool (subagent_type general-purpose, for a clean context): the HUD recognises
 # them by their description (match_description), which CASE starts with "<ID> — code review" or
@@ -87,33 +90,19 @@ name = "Refuter"
 icon = "scale"
 match_description = "— refutation round"
 
-# Optional modules (ids final since plugin 0.5.0).
+# Optional modules (ids final since plugin 0.11.1).
 [[agents]]
-id = "diagrams"
-name = "Diagrams"
+id = "red-team"
+name = "Red team"
+icon = "scale"
+match_description = "red-team"
+
+[[agents]]
+id = "optimizer"
+name = "Optimizer"
 icon = "chart"
-
-[[agents]]
-id = "doc-generator"
-name = "Docs"
-icon = "file"
-
-[[agents]]
-id = "doc-ingest"
-name = "Ingest"
-icon = "folder"
 
 [[agents]]
 id = "html-designer"
 name = "HTML"
 icon = "code"
-
-[[agents]]
-id = "reviewer"
-name = "Deliverables"
-icon = "review"
-
-[[agents]]
-id = "briefing"
-name = "Briefing"
-icon = "bell"

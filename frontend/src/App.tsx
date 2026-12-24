@@ -177,10 +177,12 @@ function QuestionnaireCard({
 
 const Message = memo(function Message({
   m,
+  liveStatus,
   answer,
   answerQuestionnaire,
 }: {
   m: Msg
+  liveStatus?: string
   answer: (id: string, allow: boolean) => void
   answerQuestionnaire: (id: string, answers: Record<string, string> | null) => void
 }) {
@@ -222,6 +224,12 @@ const Message = memo(function Message({
         TARS
         {m.streaming && <span className="pulse-dot size-1 rounded-full bg-hud-teal" />}
       </div>
+      {m.streaming && liveStatus && (
+        <div className="mb-2 flex items-center gap-2 truncate text-small text-hud-amber/90">
+          <span className="pulse-dot size-1.5 shrink-0 rounded-full bg-hud-amber" />
+          <span className="truncate">{liveStatus}</span>
+        </div>
+      )}
       {tools.length > 0 && (
         <details className="mb-2 text-meta text-hud-dim">
           <summary className="flex w-fit cursor-pointer list-none items-center gap-1 rounded-full border border-hud-line px-2.5 py-0.5 hover:text-hud-fg [&::-webkit-details-marker]:hidden">
@@ -290,7 +298,7 @@ function useMedia(query: string) {
 
 export default function App() {
   const notify = (message: string) => toast.error(message)
-  const { msgs, status, say, interrupt, reset, answer, answerQuestionnaire, setProject } = useTars(notify)
+  const { msgs, status, activity, say, interrupt, reset, answer, answerQuestionnaire, setProject } = useTars(notify)
   const systems = useSystems(notify)
   // Systems with projects (CASE): the picked project filters their tasks, flow and notices, and goes to TARS.
   const [view, setView] = useState<string | null>(null) // system whose projects view is open
@@ -298,7 +306,8 @@ export default function App() {
   const projects = useProjects(view !== null)
   const activeRef = useRef(projects.active)
   activeRef.current = projects.active
-  const { flow, action, events } = useFlow(systems, projects.active)
+  const { flow, action, liveMessage, events } = useFlow(systems, projects.active)
+  const ticker = liveMessage || activity || action
   // A task changes state: a notice when it needs attention (amber or red: also spoken unless muted), and a quiet
   // one when it finishes well. Working <-> waiting changes say nothing.
   const tasks = useTasks((t, before) => {
@@ -587,7 +596,7 @@ export default function App() {
             )}
           </div>
           <div className={`hud-label py-1 text-center tracking-[0.3em] ${state === 'thinking' ? 'text-hud-amber' : state === 'listening' ? 'text-hud-ok' : 'text-hud-teal/70'}`}>{LABELS[state]}</div>
-          <div className="h-5 truncate px-4 text-center font-mono text-meta text-hud-amber/90">{action}</div>
+          <div className="h-5 truncate px-4 text-center font-mono text-meta text-hud-amber/90">{ticker}</div>
         </section>
 
         <div ref={convoRef} aria-live="polite" className={`area-chat hud-scroll flex min-h-0 flex-col gap-3 overflow-x-hidden overflow-y-auto px-1.5 py-2 ${split ? 'pt-4' : 'max-h-[38vh]'}`}>
@@ -597,8 +606,14 @@ export default function App() {
             </p>
           )}
           {msgs.map((m) => (
-            <Message key={m.id} m={m} answer={answer} answerQuestionnaire={answerQuestionnaire} />
+            <Message key={m.id} m={m} liveStatus={m.role === 'tars' && m.streaming ? ticker : undefined} answer={answer} answerQuestionnaire={answerQuestionnaire} />
           ))}
+          {!status.busy && (liveMessage || action) && (
+            <div className="flex items-center gap-2 truncate px-1 text-meta text-hud-amber/90">
+              <span className="pulse-dot size-1.5 shrink-0 rounded-full bg-hud-amber" />
+              <span className="truncate">{liveMessage || action}</span>
+            </div>
+          )}
         </div>
 
         <div className="area-input mt-4 flex flex-col gap-2.5 pb-1">
